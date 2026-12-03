@@ -1,0 +1,21 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "screening-filas",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "protocolo", "order": "ASCENDING" },
+        { "fieldPath": "participanteId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "historico",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "protocolo", "order": "ASCENDING" },
+        { "fieldPath": "participanteId", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

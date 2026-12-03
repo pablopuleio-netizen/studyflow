@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.pytest_cache/
+backend/secrets/
+backend/storage/
+backups/
+evidencia/
+*.log
+

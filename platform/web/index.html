@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>StudyFlow local</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; max-width: 920px; }
+    section { border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px; }
+    button { margin: 4px 6px 4px 0; }
+    pre { white-space: pre-wrap; background: #f4f4f4; padding: 12px; }
+    #vista { overflow-x: auto; }
+    #vista h2 { margin: 18px 0 6px; border-bottom: 2px solid #222; }
+    #vista table { width: 100%; border-collapse: collapse; background: #fff; }
+    #vista th, #vista td { border: 1px solid #222; padding: 6px; text-align: left; vertical-align: top; }
+    #vista .alerta { font-weight: 700; background: #fff; border: 2px solid #000; padding: 1px 4px; }
+    .error { color: #8a1f1f; }
+  </style>
+</head>
+<body>
+  <h1>StudyFlow local</h1>
+  <p>Emulador. Datos ficticios. No usa el StudyFlow operativo.</p>
+  <form id="ingreso">
+    <input id="correo" type="email" value="coord-a@ejemplo.local" required>
+    <input id="clave" type="password" value="ficticio-local" required>
+    <button type="submit">Entrar</button>
+  </form>
+  <p id="sesion"></p>
+  <label>Centro <select id="centro"><option>centro-a</option><option>centro-b</option><option>centro-c</option></select></label>
+  <label>Fecha <input id="fecha" value="2099-01-01"></label>
+  <label>Visita <select id="cita"></select></label>
+  <label>Sección <select id="seccion"></select></label>
+  <p id="previa"></p>
+  <p id="estado"></p>
+  <section><h2>Agenda</h2><button data-op="agenda.sincronizar">Sincronizar</button><button data-op="agenda.listar">Listar</button></section>
+  <section><h2>Coordinación</h2><button data-op="coordinacion.listar">Listar</button><button id="remis">Guardar remís No</button><button id="horarios">Horarios de la visita</button></section>
+  <section><h2>Lista, guías y carátula</h2><label>Médico de la jornada <select id="medico"></select></label><button data-op="guias.sincronizar">Guías</button><button id="resolver">Resolver guía</button><button id="confirmar">Confirmar sección</button><button data-op="lista.armar">Lista</button><button id="imprimir">Imprimir jornada completa</button><button id="imprimir-medico">Imprimir jornada del médico</button><button id="caratula">Preparar carátula</button><button id="emitir">Emitir carátula</button></section>
+  <section><h2>Hoja, screening y recepción</h2><button id="hoja">Guardar hoja</button><button data-op="screening.sincronizar">Screening</button><button id="cruce">Cruzar</button><button id="llegada">Llegada</button></section>
+  <div id="vista"></div>
+  <pre id="salida"></pre>
+  <script type="module">
+    import { aplicarResolucion } from "/seleccion.mjs"
+    const salida = document.querySelector("#salida")
+    const vista = document.querySelector("#vista")
+    const estado = document.querySelector("#estado")
+    const api = "/api"
+    let token = ""
+    let autorizado = false
+    const visitas = new Map()
+    let estadoSeleccion = { solicitud: 0, citaActual: "", secciones: new Map() }
+    let pintandoVisitas = false
+    function textoDe(cuerpo) {
+      if (!cuerpo?.permitido) return cuerpo?.motivo || "No autorizado"
+      if (cuerpo.citas?.length) return cuerpo.citas.filter(cita => String(cita.participanteId || "").trim()).map(cita => {
+        const horas = (cita.horarios || []).map(item => `${item.procedimiento} · ${item.hora || "Pendiente"}`).join(" · ")
+        return `${cita.participanteId} · ${cita.protocolo || ""} · ${cita.visita || ""} · ${cita.medico || "Médico sin definir"}${horas ? ` · ${horas}` : ""}`
+      }).join("\n")
+      if (cuerpo.motivo === "horarios") return cuerpo.soloLectura ? "Consulta de horarios" : "Horarios de la visita"
+      if (cuerpo.filas?.length && cuerpo.motivo === "coordinación") return cuerpo.filas.map(fila => `${fila.citaId} · remís ${fila.remis || "No informado"}`).join("\n")
+      if (cuerpo.filas?.length && cuerpo.motivo === "lista") return "Lista diaria"
+      if (cuerpo.caratula) return `${cuerpo.caratula.participanteId} · ${cuerpo.caratula.visita} · ${cuerpo.motivo} · ${(cuerpo.caratula.procedimientos || []).join(" · ") || "sin procedimientos"} · guía ${cuerpo.caratula.estadoGuia} · carátula ${cuerpo.caratula.version} · guía vigente ${cuerpo.caratula.versionGuia ?? "sin versión"}`
+      if (cuerpo.estado && cuerpo.version) return `${cuerpo.participanteId || "visita"} · ${cuerpo.visita || ""} · ${cuerpo.estado} · versión ${cuerpo.version}${(cuerpo.procedimientos || []).length ? ` · ${cuerpo.procedimientos.join(" · ")}` : ""}${cuerpo.archivoId ? ` · ${cuerpo.archivoId}` : ""}${(cuerpo.candidatos || []).map(candidato => `\n${candidato.archivoId} · ${candidato.id}`).join("")}`
+      if (cuerpo.hoja) return `${cuerpo.hoja.estado} · ${cuerpo.hoja.protocolo} · ${cuerpo.hoja.visita}`
+      if (cuerpo.estado) return cuerpo.estado
+      return cuerpo.motivo || "Listo"
+    }
+    function centro() { return document.querySelector("#centro").value }
+    function fecha() { return document.querySelector("#fecha").value }
+    async function llamar(operacion, extra = {}) {
+      estado.textContent = "Cargando…"
+      salida.textContent = ""
+      vista.replaceChildren()
+      if (!token) { estado.textContent = ""; salida.textContent = "Falta entrar."; return }
+      if (!autorizado) { estado.textContent = "No autorizado"; salida.textContent = `Sin autorización para operar en ${centro()}.`; return }
+      const respuesta = await fetch(api, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ operacion, centroId: centro(), fecha: fecha(), ...extra }),
+      })
+      const cuerpo = await respuesta.json()
+      estado.textContent = respuesta.ok ? "Listo" : "No autorizado"
+      if (cuerpo.citas) llenarVisitas(cuerpo.citas)
+      if (cuerpo.filas) llenarVisitas(cuerpo.filas)
+      if (cuerpo.citas || cuerpo.filas) cargarMedicos(cuerpo.citas || cuerpo.filas)
+      if (cuerpo.motivo === "lista" && cuerpo.filas) pintarLista(cuerpo)
+      else if (cuerpo.motivo === "horarios") pintarHorarios(cuerpo)
+      else salida.textContent = textoDe(cuerpo)
+      return cuerpo
+    }
+    function pintarLista(cuerpo) {
+      const titulo = document.createElement("h2")
+      titulo.textContent = `Lista diaria · ${centro()} · ${cuerpo.fecha || fecha()}`
+      vista.append(titulo)
+      let grupo = null
+      let tabla = null
+      let telefonicas = false
+      for (const fila of cuerpo.filas) {
+        const medico = fila.medico || "Médico sin definir"
+        const telefonica = Boolean(fila.telefonica)
+        if (telefonica && !telefonicas) {
+          telefonicas = true
+          const seccion = document.createElement("h2")
+          seccion.textContent = "Telefónicas"
+          vista.append(seccion)
+          grupo = null
+        }
+        if (!grupo || grupo.medico !== medico) {
+          grupo = { medico }
+          const encabezado = document.createElement(telefonica ? "h3" : "h2")
+          encabezado.textContent = medico
+          tabla = document.createElement("table")
+          tabla.innerHTML = "<thead><tr><th>Hora</th><th>Participante</th><th>Protocolo</th><th>Visita</th><th>Modalidad</th><th>Teléfono</th><th>Remís</th><th>Procedimientos</th><th>Alertas</th></tr></thead>"
+          vista.append(encabezado, tabla)
+        }
+        const tr = document.createElement("tr")
+        const celdas = [fila.hora || "______", fila.participanteId, fila.protocolo, fila.visita, fila.modalidad || "Sin definir", fila.telefono === undefined ? "" : (fila.telefono || "No informado"), fila.remis || "No informado"]
+        for (const texto of celdas) {
+          const td = document.createElement("td")
+          td.textContent = texto
+          tr.append(td)
+        }
+        const procedimientos = document.createElement("td")
+        const lineas = fila.horarios?.length ? fila.horarios : null
+        if (lineas) {
+          for (const item of lineas) {
+            const linea = document.createElement("div")
+            linea.textContent = `${item.procedimiento} · ${item.hora || "Pendiente"}`
+            procedimientos.append(linea)
+          }
+        } else {
+          procedimientos.textContent = fila.procedimientosTexto || "Procedimientos de Drive sin cargar"
+        }
+        tr.append(procedimientos)
+        const alertas = document.createElement("td")
+        for (const alerta of fila.alertas || []) {
+          const marca = document.createElement("span")
+          marca.className = "alerta"
+          marca.textContent = alerta
+          alertas.append(marca)
+        }
+        tr.append(alertas)
+        tabla.append(tr)
+      }
+    }
+    document.querySelector("#ingreso").addEventListener("submit", async (evento) => {
+      evento.preventDefault()
+      estado.textContent = "Cargando…"
+      const ingreso = await fetch("/entrar", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: document.querySelector("#correo").value, password: document.querySelector("#clave").value, returnSecureToken: true }),
+      })
+      const sesion = await ingreso.json()
+      if (!ingreso.ok) {
+        estado.textContent = ""
+        salida.textContent = sesion.error?.message || "No se pudo entrar."
+        return
+      }
+      token = sesion.idToken
+      await validarCentro()
+    })
+    async function validarCentro() {
+      const respuesta = await fetch(api, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ operacion: "permisos.validar", centroId: centro(), permiso: "agenda.ver" }),
+      })
+      const cuerpo = await respuesta.json()
+      autorizado = Boolean(cuerpo.permitido)
+      document.querySelector("#sesion").textContent = autorizado
+        ? `Autorizado en ${centro()}`
+        : `Sin autorización para operar en ${centro()}. Elegir ese centro no cambia el centro autorizado.`
+      estado.textContent = autorizado ? "Listo" : "No autorizado"
+      if (!autorizado) {
+        document.querySelector("#medico").replaceChildren()
+        vista.replaceChildren()
+        visitas.clear()
+        document.querySelector("#cita").replaceChildren()
+      }
+      return autorizado
+    }
+    document.querySelectorAll("[data-op]").forEach((boton) => boton.addEventListener("click", () => llamar(boton.dataset.op)))
+    function pintarHorarios(cuerpo) {
+      const titulo = document.createElement("h2")
+      titulo.textContent = cuerpo.soloLectura ? "Consulta de horarios" : "Horarios de la visita"
+      const datos = document.createElement("p")
+      datos.textContent = `${cuerpo.participanteId} · ${cuerpo.protocolo} · ${cuerpo.visita} · ${cuerpo.fecha} · ${cuerpo.medico || "Médico sin definir"}`
+      vista.append(titulo, datos)
+      if (!cuerpo.procedimientos?.length) {
+        const vacio = document.createElement("p")
+        vacio.textContent = "Esta visita no tiene procedimientos de una guía validada."
+        vista.append(vacio)
+        return
+      }
+      const tabla = document.createElement("table")
+      tabla.innerHTML = "<thead><tr><th>Procedimiento</th><th>Estado</th><th>Hora</th></tr></thead>"
+      for (const item of cuerpo.procedimientos) {
+        const fila = document.createElement("tr")
+        const procedimiento = document.createElement("td")
+        procedimiento.textContent = item.procedimiento
+        const estado = document.createElement("td")
+        estado.textContent = item.estado
+        const hora = document.createElement("td")
+        const entrada = document.createElement("input")
+        entrada.type = "time"
+        entrada.value = item.hora || ""
+        entrada.dataset.procedimiento = item.procedimiento
+        entrada.disabled = Boolean(cuerpo.soloLectura)
+        hora.append(entrada)
+        fila.append(procedimiento, estado, hora)
+        tabla.append(fila)
+      }
+      vista.append(tabla)
+      if (cuerpo.soloLectura) return
+      const guardar = document.createElement("button")
+      guardar.type = "button"
+      guardar.textContent = "Guardar horarios"
+      guardar.addEventListener("click", async () => {
+        const horarios = [...tabla.querySelectorAll("input")].map(entrada => ({ procedimiento: entrada.dataset.procedimiento, hora: entrada.value }))
+        const guardado = await llamar("horarios.guardar", { citaId: cuerpo.citaId, horarios })
+        if (!guardado?.permitido) return
+        await llamar("agenda.listar")
+        const fresco = await llamar("horarios.consultar", { citaId: cuerpo.citaId })
+        if (fresco?.permitido) pintarHorarios(fresco)
+      })
+      vista.append(guardar)
+    }
+    document.querySelector("#horarios").addEventListener("click", () => llamar("horarios.consultar", { citaId: cita() }))
+    document.querySelector("#remis").addEventListener("click", async () => {
+      await llamar("agenda.sincronizar")
+      await llamar("coordinacion.actualizar", { citaId: cita(), remis: "no" })
+    })
+    function llenarVisitas(items) {
+      pintandoVisitas = true
+      for (const item of items) {
+        const id = item.id || item.citaId
+        if (!id) continue
+        visitas.set(id, { ...(visitas.get(id) || {}), ...item, id, estadoGuia: item.estadoGuia || visitas.get(id)?.estadoGuia || "" })
+      }
+      const selector = document.querySelector("#cita")
+      const previo = selector.value
+      selector.replaceChildren()
+      for (const item of visitas.values()) {
+        const opcion = document.createElement("option")
+        opcion.value = item.id
+        opcion.textContent = `${item.participanteId || item.id} · ${item.protocolo || ""} · ${item.visita || ""} · ${item.medico || "Médico sin definir"} · ${item.modalidad || "modalidad sin informar"} · ${item.estadoGuia || "guía sin consultar"}`
+        selector.append(opcion)
+      }
+      if ([...selector.options].some(opcion => opcion.value === previo)) selector.value = previo
+      pintandoVisitas = false
+      estadoSeleccion = { ...estadoSeleccion, citaActual: selector.value }
+      mostrarSecciones()
+    }
+    function mostrarSecciones() {
+      const selector = document.querySelector("#seccion")
+      const opciones = estadoSeleccion.secciones.get(estadoSeleccion.citaActual) || []
+      selector.replaceChildren()
+      for (const seccion of opciones) {
+        const opcion = document.createElement("option")
+        opcion.value = seccion.id
+        opcion.dataset.archivo = seccion.archivoId || ""
+        opcion.dataset.cantidad = String((seccion.procedimientos || []).length)
+        opcion.textContent = `${seccion.archivoId || "sin archivo"} · ${seccion.id} · ${(seccion.procedimientos || []).length} procedimientos`
+        selector.append(opcion)
+      }
+    }
+    function cita() {
+      return document.querySelector("#cita").value || (centro() === "centro-a" ? "ficticio-A-1" : "ficticio-B-1")
+    }
+    async function resolverSeleccionada() {
+      const id = cita()
+      const marca = ++estadoSeleccion.solicitud
+      estadoSeleccion = { ...estadoSeleccion, solicitud: marca, citaActual: id, secciones: new Map(estadoSeleccion.secciones) }
+      document.querySelector("#seccion").replaceChildren()
+      const cuerpo = await llamar("guias.resolver", { citaId: id })
+      const siguiente = aplicarResolucion(estadoSeleccion, { marca, id, citaActual: cita(), visita: visitas.get(id)?.visita, cuerpo })
+      if (siguiente === estadoSeleccion || siguiente.secciones === estadoSeleccion.secciones) return cuerpo
+      estadoSeleccion = siguiente
+      const visita = visitas.get(id) || { id }
+      visitas.set(id, { ...visita, estadoGuia: cuerpo.estado })
+      llenarVisitas([])
+      return cuerpo
+    }
+    document.querySelector("#cita").addEventListener("change", () => {
+      if (pintandoVisitas) return
+      const id = cita()
+      estadoSeleccion = { ...estadoSeleccion, citaActual: id }
+      document.querySelector("#seccion").replaceChildren()
+      document.querySelector("#previa").textContent = ""
+      if (token) resolverSeleccionada()
+    })
+    document.querySelector("#resolver").addEventListener("click", () => resolverSeleccionada())
+    document.querySelector("#confirmar").addEventListener("click", async () => {
+      const visita = visitas.get(cita()) || {}
+      const id = cita()
+      const seccion = document.querySelector("#seccion").selectedOptions[0]
+      const permitida = (estadoSeleccion.secciones.get(id) || []).some(opcion => opcion.id === seccion?.value)
+      document.querySelector("#previa").textContent = seccion && permitida
+        ? `${visita.participanteId || id} · ${visita.visita || ""} · ${seccion.dataset.archivo} · ${seccion.value} · ${seccion.dataset.cantidad} procedimientos`
+        : "No hay una sección de esta visita para confirmar."
+      if (!seccion || !permitida) return
+      const marca = ++estadoSeleccion.solicitud
+      const cuerpo = await llamar("guias.resolver", { citaId: id, seccionId: seccion.value })
+      const siguiente = aplicarResolucion({ ...estadoSeleccion, solicitud: marca }, { marca, id, citaActual: cita(), visita: visita.visita, cuerpo })
+      if (!cuerpo?.estado || siguiente.secciones === estadoSeleccion.secciones) return
+      estadoSeleccion = siguiente
+      visitas.set(id, { ...visita, estadoGuia: cuerpo.estado })
+      llenarVisitas([])
+    })
+    function cargarMedicos(items) {
+      const nombres = []
+      for (const item of items) {
+        if (!item.medico || !item.participanteId || item.participanteId === "ID sin informar") continue
+        if (!nombres.includes(item.medico)) nombres.push(item.medico)
+      }
+      const selector = document.querySelector("#medico")
+      const previo = selector.value
+      selector.replaceChildren()
+      for (const nombre of nombres) {
+        const opcion = document.createElement("option")
+        opcion.value = nombre
+        opcion.textContent = nombre
+        selector.append(opcion)
+      }
+      if ([...selector.options].some(opcion => opcion.value === previo)) selector.value = previo
+    }
+    async function abrirImpresion(operacion, extra, ventana) {
+      const elegido = { centroId: centro(), fecha: fecha(), ...extra }
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(elegido.centroId) || !/^\d{4}-\d{2}-\d{2}$/.test(elegido.fecha)) {
+        salida.textContent = "Elegí un centro y una fecha antes de imprimir."
+        return
+      }
+      const cuerpo = await llamar(operacion, elegido)
+      if (!cuerpo?.html || cuerpo.centroId !== elegido.centroId || cuerpo.fecha !== elegido.fecha || (elegido.medico && cuerpo.medico !== elegido.medico)) {
+        salida.textContent = cuerpo?.motivo || "La impresión no corresponde al centro y la fecha seleccionados."
+        return
+      }
+      const pagina = window.open("", ventana)
+      if (!pagina) { salida.textContent = "El navegador bloqueó la ventana de impresión."; return }
+      pagina.document.open()
+      pagina.document.write(cuerpo.html)
+      pagina.document.close()
+    }
+    document.querySelector("#centro").addEventListener("change", async () => { if (token && await validarCentro()) llamar("agenda.listar") })
+    document.querySelector("#fecha").addEventListener("change", () => { if (token && autorizado) llamar("agenda.listar") })
+    document.querySelector("#imprimir").addEventListener("click", () => abrirImpresion("impresion.jornada", {}, "jornada"))
+    document.querySelector("#imprimir-medico").addEventListener("click", () => {
+      const medico = document.querySelector("#medico").value
+      if (!medico) { salida.textContent = "Elegí un médico con visitas en el centro y la fecha."; return }
+      abrirImpresion("impresion.medico", { medico }, "jornada-medico")
+    })
+    document.querySelector("#caratula").addEventListener("click", () => llamar("caratulas.preparar", { citaId: cita() }))
+    document.querySelector("#emitir").addEventListener("click", () => llamar("caratulas.emitir", { citaId: cita() }))
+    document.querySelector("#hoja").addEventListener("click", () => llamar("hojas.guardar", { protocolo: "PROTOCOLO FICTICIO", participanteId: centro() === "centro-a" ? "FA-001" : "FB-001", visita: "V1", medico: "Médico ficticio", consentimientoInicio: "08:10", ta1Hora: "08:40", ta3Hora: "08:48", ecgOpcion: "Normal", fsh: "No", embarazo: "No" }))
+    document.querySelector("#cruce").addEventListener("click", () => llamar("screening.cruzar", { protocolo: "PROTOCOLO FICTICIO", participanteId: "FA-001" }))
+    document.querySelector("#llegada").addEventListener("click", () => llamar("recepcion.registrar", { citaId: centro() === "centro-a" ? "ficticio-A-1" : "ficticio-B-1" }))
+    document.querySelector("#salir")?.addEventListener("click", () => signOut(auth))
+  </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+body{font:14px system-ui;width:340px;padding:14px;color:#173b62}
+h2{margin:0 0 8px;font-size:17px}
+button{display:block;width:100%;background:#2178b8;border:0;border-radius:7px;padding:11px;color:white;margin:9px 0;cursor:pointer}
+button:disabled{opacity:.5}
+small{color:#536477}
+#status{white-space:pre-wrap;font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<h2>StudyFlow · Alpha <small>v0.9.0</small></h2>
+<small>Usa la sesión ya abierta. No guarda el token ni modifica Alpha.</small>
+<label><input id="confirmar" type="checkbox"> Confirmo la sincronización de este centro</label>
+<label>StudyFlow<input id="destino" value="http://localhost:8000"></label>
+<label>Usuario StudyFlow<input id="usuario" value="1"></label>
+<label>Participante<input id="participante" placeholder="Vacío: todos los del listado"></label>
+<button id="cola">Encolar visitas del participante</button>
+<button id="simular" disabled>Simular</button>
+<button id="sincronizar" disabled>Sincronizar</button>
+<button id="single">Capturar formulario abierto</button>
+<button id="all">Recorrer formularios de la izquierda</button>
+<div id="status">Abrí una visita de Alpha antes de iniciar.</div>
+<script src="colaborativa.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Prueba local de Agenda</title>
+</head>
+<body>
+  <h1>Prueba local de Agenda</h1>
+  <p>Usa el emulador. No muestra datos clínicos ni el StudyFlow de CEMEDIC.</p>
+  <label>Token <input id="token" size="60"></label>
+  <label>Centro <input id="centro" value="centro-a"></label>
+  <label>Fecha <input id="fecha" value="2099-01-01"></label>
+  <p>
+    <button type="button" id="sincronizar">Sincronizar</button>
+    <button type="button" id="listar">Listar</button>
+  </p>
+  <pre id="salida"></pre>
+  <script>
+    async function pedir(operacion) {
+      const respuesta = await fetch("/api", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: document.querySelector("#token").value },
+        body: JSON.stringify({
+          operacion,
+          centroId: document.querySelector("#centro").value,
+          fecha: document.querySelector("#fecha").value,
+        }),
+      })
+      document.querySelector("#salida").textContent = JSON.stringify(await respuesta.json(), null, 2)
+    }
+    document.querySelector("#sincronizar").onclick = () => pedir("agenda.sincronizar")
+    document.querySelector("#listar").onclick = () => pedir("agenda.listar")
+  </script>
+</body>
+</html>

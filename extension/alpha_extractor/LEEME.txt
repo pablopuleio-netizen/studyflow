@@ -1,0 +1,28 @@
+STUDYFLOW - EXTRACTOR DE ESTRUCTURA DE ALPHA
+VERSION 0.8.0
+
+Lee los valores visibles de cada control. Arma las tomas de signos vitales. No trata una repetición de Hora, TA y FC como etiqueta mal asociada. Si antecedentes o medicación concomitante no tienen registros, lo informa y no pulsa Agregar. Toma la evolución de la columna derecha y contrasta conteos y horarios. Compara procedimientos con el fin del consentimiento. El radar no alerta un archivo validado; si está destildado y la fecha de revisión supera 7 días, alerta al médico y a los coordinadores. Si falta un dato, el hallazgo queda como no evaluable.
+
+CAUSA DE "Alpha devolvió una respuesta vacía"
+La 0.6.1 no corregía la captura. chrome.scripting.executeScript, cuando el script de la página no puede devolver un objeto clonable o no corre en el frame del formulario, resuelve con result: null. La 0.6 leía result.result.error y por eso aparecía "Cannot read properties of null (reading 'error')". La 0.6.1 cambió ese acceso por el texto "respuesta vacía". Además, la captura de un solo formulario no armaba "resumen", y solo se inyectaba el frame superior.
+
+QUE CAMBIA 0.7.0
+- El extractor vive en extractor.js y siempre responde un objeto con ok, etapa y error.
+- Se inyecta en todos los frames y se usa el frame que tiene más campos.
+- Un fallo de DOM queda en etapa "captura" en lugar de una respuesta nula.
+- Se recorren shadow roots abiertos.
+- Identificadores estables (sf_ + hash de nombre, selector, etiqueta y grupo).
+- No se leen valores de campos ni nombres de archivo. No se pulsa Guardar.
+- Dependencias solo si hay atributos estructurales (data-show-if, data-depends, aria-controls, etc.).
+- Estructura lista para auditor temporal, de coherencia y documental, sin ejecutarlos.
+- Radar de laboratorio: reglas y una entrada por casilla de validación, con estado tildado o destildado.
+
+INSTALACION
+1. Descomprimir StudyFlow_Alpha_Extractor_v0.7.0.zip.
+2. Abrir chrome://extensions y activar Modo de desarrollador.
+3. Quitar la versión 0.6 o 0.6.1.
+4. "Cargar descomprimida" y elegir la carpeta alpha_extractor.
+5. Abrir la visita en https://alpha-cr.com.ar y usar primero "Capturar formulario abierto".
+6. El recorrido de la izquierda hace clic en los títulos de sección. No usarlo con cambios sin guardar.
+
+La copia de la 0.6.1 está en extension/alpha_extractor_v0.6.1_original.

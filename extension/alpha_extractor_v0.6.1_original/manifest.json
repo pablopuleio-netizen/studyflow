@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "StudyFlow - Estructura de formularios Alpha",
+  "version": "0.6.1",
+  "description": "Releva estructura visible con manejo robusto de respuestas vacías, grupos, tablas, adjuntos y advertencias.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

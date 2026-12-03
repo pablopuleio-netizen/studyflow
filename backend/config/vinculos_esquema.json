@@ -1,0 +1,12 @@
+{
+  "carpeta": "1GK9gFYLq6zkOtH5GmqlgezJfmafsgzZe",
+  "protocolos": [
+    {"codigo": "MARITIME HF 0227", "archivo": "1ezrlg-1PVVZe31X8YKVoS0DeOnnJIqEb"},
+    {"codigo": "GPIJ", "archivo": "1TPBsbzIX9DBWx2RlWErwpjPYotpUTUc0"},
+    {"codigo": "EASI-BIPI 0020", "archivo": "1PhL2FtkVMYnqF0tOji2wyvdh1I36D1h3", "alias": "EASI 0020"},
+    {"codigo": "MK", "archivo": "1npjrNPAyy9xgussIJnVAa9RMuuumK4DS", "alias": "MK 015"},
+    {"codigo": "VICTORION", "archivo": "1LThqBE5HeCM6E74fUaOtLx_OkVkejDVx"},
+    {"codigo": "NN9838-7910", "archivo": "1OErSQaXUWHiVcjGlgGkS9ZGXd-2ADIHd", "alias": "REDEFINE 7910"},
+    {"codigo": "CHAGAS", "archivo": "1QB6zohs5W9BZ90wBnZ06sbcwyXq7SetO"}
+  ]
+}

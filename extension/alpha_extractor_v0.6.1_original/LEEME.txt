@@ -1,0 +1,36 @@
+STUDYFLOW - EXTRACTOR DE ESTRUCTURA DE ALPHA
+VERSION 0.6.1
+
+CAMBIOS V6
+- Conserva la captura individual y el recorrido de secciones de V0.5.
+- Agrega selectores estructurales estables por control para comparar cambios entre extracciones.
+- Mejora la asociación de etiquetas mediante label[for], etiquetas contenedoras, aria-label y aria-labelledby.
+- Distingue campos sin etiqueta y etiquetas repetidas; no los fusiona.
+- Detecta tablas HTML, encabezados, filas visibles y acciones cercanas sin ejecutarlas.
+- Detecta controles de archivo y casillas cuyo contexto sugiere validación, sin leer nombres ni contenidos.
+- Marca campos en filas/contendedores repetibles cuando la estructura DOM lo evidencia.
+- Conserva tipo, opciones, atributos, unidad cercana, obligatoriedad y posibles partes de fecha.
+- Añade advertencias de calidad y confianza de etiqueta.
+- No inventa dependencias condicionales: las deja sin inferir si no existe evidencia estructural suficiente.
+
+INSTALACION
+1. Descomprimir el ZIP.
+2. Abrir chrome://extensions y activar Modo desarrollador.
+3. Quitar la versión anterior o cargar la carpeta alpha_extractor de esta versión.
+4. Abrir Alpha y probar primero Capturar formulario abierto.
+5. Revisar el JSON antes de usar Recorrer formularios de la izquierda.
+
+SEGURIDAD Y LIMITACIONES
+- No lee valores ingresados en campos, datos identificatorios ni contenido/nombres de archivos.
+- No transmite datos a Internet y no pulsa Guardar.
+- El recorrido completo navega entre secciones haciendo clic en sus títulos; no usar si hay cambios sin guardar.
+- No activa opciones Sí/No, no pulsa Agregar y no abre formularios anidados o condicionales.
+- La detección de repetidores se basa en la estructura DOM observable; puede no reconocer componentes personalizados.
+- Las dependencias condicionales se informan como no inferidas para evitar conclusiones falsas.
+- No se ha validado en una sesión activa de Alpha; requiere prueba funcional del usuario.
+
+
+CORRECCION V6.1
+- Evita el error secundario al intentar leer .error cuando executeScript devuelve null o una respuesta vacía.
+- Agrega mensajes de diagnóstico específicos para respuesta ausente, vacía o con formato inesperado.
+- No garantiza que la causa inicial de una respuesta vacía sea el DOM de Alpha: eso requiere prueba en la sesión real.

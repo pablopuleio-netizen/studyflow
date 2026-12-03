@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "StudyFlow - Estructura de formularios Alpha",
+  "version": "0.9.0",
+  "description": "Sincroniza con StudyFlow usando la sesión abierta. No guarda el token ni modifica Alpha.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["https://alpha-cr.com.ar/*", "https://*.alpha-cr.com.ar/*", "http://localhost:8000/*"],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

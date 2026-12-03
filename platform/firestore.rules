@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function firmado() {
+      return request.auth != null;
+    }
+
+    function esPlataforma() {
+      return firmado() && request.auth.token.platformAdmin == true;
+    }
+
+    function ficha(centroId) {
+      return get(/databases/$(database)/documents/centros/$(centroId)/miembros/$(request.auth.uid)).data;
+    }
+
+    function miembroVigente(centroId) {
+      return firmado()
+        && exists(/databases/$(database)/documents/centros/$(centroId)/miembros/$(request.auth.uid))
+        && ficha(centroId).activo == true
+        && ficha(centroId).hasta == null;
+    }
+
+    function rolDelCentro(centroId) {
+      return miembroVigente(centroId)
+        && ficha(centroId).roles.hasAny(['administrador', 'coordinador', 'medico', 'consulta']);
+    }
+
+    match /centros/{centroId} {
+      allow read: if rolDelCentro(centroId) || esPlataforma();
+      allow write: if false;
+
+      match /miembros/{uid} {
+        allow read: if firmado() && request.auth.uid == uid;
+        allow write: if false;
+      }
+
+      match /auditoria/{eventoId} {
+        allow read, create, update, delete: if false;
+      }
+
+      match /clinico/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /agenda/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /historico/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /hojas/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /screening-filas/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /conexiones/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /recepcion/{documento=**} {
+        allow read, write: if false;
+      }
+
+      match /{documento=**} {
+        allow read, write: if false;
+      }
+    }
+
+    match /{documento=**} {
+      allow read, write: if false;
+    }
+  }
+}

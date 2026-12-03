@@ -1,0 +1,45 @@
+services:
+  clinical-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: studyflow
+      POSTGRES_PASSWORD: studyflow
+      POSTGRES_DB: studyflow_clinical
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - clinical-db:/var/lib/postgresql/data
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      - CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+      - CALENDAR_TIMEZONE=America/Argentina/Buenos_Aires
+      - CLINICAL_DATABASE_URL=postgresql+psycopg://studyflow_app:studyflow@clinical-db:5432/studyflow_clinical
+      - CLINICAL_MIGRATION_URL=postgresql+psycopg://studyflow:studyflow@clinical-db:5432/studyflow_clinical
+      - STUDYFLOW_IDENTIDAD=sesion
+      - STUDYFLOW_CENTRO_REGISTRO=82687
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend/secrets:/app/secrets
+      - ./backend/config/enabled_calendars.json:/app/config/enabled_calendars.json
+    depends_on:
+      - clinical-db
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=
+      - VITE_IDENTIDAD=sesion
+    depends_on:
+      - backend
+
+volumes:
+  clinical-db:
+

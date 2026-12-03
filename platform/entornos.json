@@ -1,0 +1,22 @@
+{
+  "cuenta": "studyflow.cloud@gmail.com",
+  "region": "southamerica-east1",
+  "frontend": {
+    "acopladoAlBackend": false,
+    "nota": "El React/Vite actual no importa este módulo y puede publicarse en otro proveedor."
+  },
+  "proyectos": {
+    "dev": "studyflow-dev",
+    "test": "studyflow-test",
+    "prod": "studyflow-prod"
+  },
+  "prod": {
+    "datosClinicosPermitidos": false,
+    "motivo": "La carga de datos clínicos queda condicionada a la validación legal y de privacidad.",
+    "respaldo": {
+      "exportacionDiaria": true,
+      "copiaIndependiente": "Bucket con retención bloqueada en un proyecto distinto de PROD.",
+      "pruebaDeRestauracion": "Trimestral, hacia un proyecto vacío, nunca encima de PROD."
+    }
+  }
+}

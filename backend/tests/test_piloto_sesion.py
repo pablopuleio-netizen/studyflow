@@ -1,0 +1,122 @@
+from datetime import date, datetime, timezone
+
+from fastapi import Response
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from app.clinical.llegada import puede_marcar, registrar_paso
+from app.clinical.models import Asignacion, Base, Centro, Rol, Usuario
+from app.clinical.sesion_piloto import entrar, usuario_de_sesion
+
+engine = create_engine("sqlite://")
+Base.metadata.create_all(engine)
+ahora = datetime(2026, 11, 29, tzinfo=timezone.utc)
+
+
+def _pedido(cookie: str, usuario_header: str) -> Request:
+    return Request({"type": "http", "headers": [(b"cookie", cookie.encode()), (b"x-usuario-id", usuario_header.encode())], "query_string": b""})
+
+
+def test_cuentas_separadas_y_el_encabezado_no_cambia_la_sesion(monkeypatch):
+    monkeypatch.setenv("STUDYFLOW_IDENTIDAD", "sesion")
+    with Session(engine) as session:
+        session.add(Centro(id=1, codigo="CEMEDIC", nombre="CEMEDIC", creado_en=ahora))
+        coordinador = Rol(codigo="coordinador", nombre="Coordinador")
+        medico_rol = Rol(codigo="subinvestigador", nombre="Sub-investigador")
+        session.add_all([coordinador, medico_rol])
+        session.flush()
+        from app.clinical.sesion_piloto import hash_clave
+        sc = Usuario(nombre_para_mostrar="Coordinación", cuenta="sc", clave_hash=hash_clave("clave-sc"), activo=True, estado_cuenta="aprobado", creado_en=ahora)
+        medico = Usuario(nombre_para_mostrar="Pablo Puleio", cuenta="medico", clave_hash=hash_clave("clave-medico"), activo=True, estado_cuenta="aprobado", creado_en=ahora)
+        session.add_all([sc, medico])
+        session.flush()
+        session.add_all([
+            Asignacion(usuario_id=sc.id, rol_id=coordinador.id, centro_id=1, desde=ahora, creado_en=ahora),
+            Asignacion(usuario_id=medico.id, rol_id=medico_rol.id, centro_id=1, desde=ahora, creado_en=ahora),
+        ])
+        respuesta_sc = Response()
+        entrar(session, "sc", "clave-sc", respuesta_sc, "coordinador")
+        cookie_sc = respuesta_sc.headers["set-cookie"].split(";", 1)[0]
+        assert usuario_de_sesion(session, _pedido(cookie_sc, str(medico.id)))[0] == sc.id
+        assert puede_marcar({"coordinador"}, "iwrs") is True
+        assert puede_marcar({"coordinador"}, "dispensada") is False
+        assert puede_marcar({"coordinador"}, "laboratorio") is True
+        assert puede_marcar({"subinvestigador"}, "ecg") is False
+        assert puede_marcar({"laboratorio"}, "ecg") is True
+        sc_id, medico_id = sc.id, medico.id
+        iwrs = registrar_paso(session, 1, date(2099, 1, 1), "f-2", "iwrs", "PEREZ ANA", "FICTICIO · V2", sc_id)
+        respuesta_medico = Response()
+        entrar(session, "medico", "clave-medico", respuesta_medico, "subinvestigador")
+        cookie_medico = respuesta_medico.headers["set-cookie"].split(";", 1)[0]
+        assert usuario_de_sesion(session, _pedido(cookie_medico, str(sc.id)))[0] == medico.id
+        dispensada = registrar_paso(session, 1, date(2099, 1, 1), "f-9", "dispensada", "PEREZ ANA", "V9", medico_id)
+        session.commit()
+    assert iwrs["usuario_id"] == sc_id
+    assert dispensada["usuario_id"] == medico_id
+
+
+def test_registro_queda_pendiente_hasta_aprobacion(monkeypatch):
+    monkeypatch.setenv("STUDYFLOW_IDENTIDAD", "sesion")
+    monkeypatch.setenv("STUDYFLOW_CENTRO_REGISTRO", "CEMEDIC")
+    from app.clinical.sesion_piloto import aprobar_usuario, clave_valida, listar_roles, listar_solicitudes, registrar
+
+    with Session(engine) as session:
+        if session.get(Centro, 1) is None:
+            session.add(Centro(id=1, codigo="CEMEDIC", nombre="CEMEDIC", creado_en=ahora))
+        if session.scalar(select(Rol).where(Rol.codigo == "laboratorio")) is None:
+            session.add(Rol(codigo="laboratorio", nombre="Laboratorio"))
+        if session.scalar(select(Rol).where(Rol.codigo == "coordinador")) is None:
+            session.add(Rol(codigo="coordinador", nombre="Coordinador"))
+        if session.scalar(select(Rol).where(Rol.codigo == "administrador")) is None:
+            session.add(Rol(codigo="administrador", nombre="Administrador"))
+        session.flush()
+        admin_rol = session.scalar(select(Rol).where(Rol.codigo == "administrador"))
+        from app.clinical.sesion_piloto import hash_clave
+        admin = Usuario(
+            nombre_para_mostrar="Admin",
+            cuenta="admin.demo",
+            clave_hash=hash_clave("clave-admin"),
+            activo=True,
+            estado_cuenta="aprobado",
+            creado_en=ahora,
+        )
+        session.add(admin)
+        session.flush()
+        session.add(Asignacion(usuario_id=admin.id, rol_id=admin_rol.id, centro_id=1, desde=ahora, creado_en=ahora))
+        session.flush()
+
+        assert {item["codigo"] for item in listar_roles(session)} >= {"laboratorio", "coordinador"}
+        assert "monitor" not in {item["codigo"] for item in listar_roles(session)}
+        assert "data_manager" not in {item["codigo"] for item in listar_roles(session)}
+
+        respuesta = Response()
+        creado = registrar(session, "nueva.cuenta", "clave-segura", "Ana Demo", respuesta, "laboratorio")
+        assert creado["nombre"] == "Ana Demo"
+        assert creado["rol"] == "laboratorio"
+        assert creado["pendiente"] is True
+        assert "clave" not in creado and "clave_hash" not in creado
+        assert "set-cookie" not in {clave.lower() for clave in respuesta.headers.keys()}
+        usuario = session.get(Usuario, creado["usuario_id"])
+        assert usuario is not None
+        assert usuario.estado_cuenta == "pendiente"
+        assert usuario.activo is False
+        assert usuario.clave_hash and "$" in usuario.clave_hash
+        assert "clave-segura" not in usuario.clave_hash
+        assert clave_valida("clave-segura", usuario.clave_hash)
+
+        bloqueado = False
+        try:
+            entrar(session, "nueva.cuenta", "clave-segura", Response(), "laboratorio")
+        except Exception as error:
+            bloqueado = True
+            assert "pendiente" in str(error).lower() or getattr(error, "status_code", None) == 403
+        assert bloqueado
+
+        pendientes = listar_solicitudes(session, admin.id, 1)
+        assert any(item["cuenta"] == "nueva.cuenta" for item in pendientes["solicitudes"])
+        aprobado = aprobar_usuario(session, admin.id, 1, creado["usuario_id"])
+        assert aprobado["estado_cuenta"] == "aprobado"
+        ok = Response()
+        assert entrar(session, "nueva.cuenta", "clave-segura", ok, "laboratorio")["rol"] == "laboratorio"
+        session.commit()

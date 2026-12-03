@@ -1,0 +1,35 @@
+name: studyflow-pilot
+
+services:
+  clinical-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: studyflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD}
+      POSTGRES_DB: studyflow_clinical
+    volumes:
+      - pilot-db:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.pilot
+    ports:
+      - "8000:8000"
+    environment:
+      STUDYFLOW_IDENTIDAD: sesion
+      STUDYFLOW_STATIC: /app/static
+      CALENDAR_TIMEZONE: America/Argentina/Buenos_Aires
+      CLINICAL_DATABASE_URL: postgresql+psycopg://studyflow_app:studyflow@clinical-db:5432/studyflow_clinical
+      CLINICAL_MIGRATION_URL: postgresql+psycopg://studyflow:${POSTGRES_PASSWORD}@clinical-db:5432/studyflow_clinical
+    env_file:
+      - path: pilot.env
+        required: false
+    volumes:
+      - ${STUDYFLOW_SECRETOS:-./backend/secrets}:/app/secrets:ro
+      - ./backend/config/enabled_calendars.json:/app/config/enabled_calendars.json:ro
+    depends_on:
+      - clinical-db
+
+volumes:
+  pilot-db:

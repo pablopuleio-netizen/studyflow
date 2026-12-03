@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "dev": "studyflow-dev",
+    "test": "studyflow-test",
+    "prod": "studyflow-prod"
+  }
+}

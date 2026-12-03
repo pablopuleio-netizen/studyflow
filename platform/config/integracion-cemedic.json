@@ -1,0 +1,12 @@
+{
+  "centroId": "cemedic",
+  "nombre": "CEMEDIC",
+  "datosClinicosPermitidos": false,
+  "calendarios": [
+    {
+      "alias": "MARITIME HF 0227",
+      "calendarId": "c_0974c811915b09710a0f594b85e7d18aeb392f87dab5f5ae35e9a76ebd8ac91e@group.calendar.google.com",
+      "activo": true
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "studyflow-platform",
+  "private": true,
+  "type": "module",
+  "workspaces": ["functions"],
+  "scripts": {
+    "postinstall": "node scripts/una-copia-admin.mjs",
+    "test": "node --test test/aislamiento.test.mjs",
+    "test:emulador": "firebase emulators:exec --only firestore,storage --project studyflow-rules-test \"node --test test/reglas.test.mjs\" && firebase emulators:exec --only firestore,storage --project studyflow-rules-test \"node --test test/admin.test.mjs\" && firebase emulators:exec --only auth,firestore,storage --project studyflow-rules-test \"node --test test/roles.test.mjs\""
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.7"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0",
+    "firebase-admin": "13.10.0",
+    "firebase-tools": "15.37.0"
+  }
+}
