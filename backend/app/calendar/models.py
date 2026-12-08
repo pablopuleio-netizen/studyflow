@@ -35,6 +35,10 @@ class NormalizedVisit(BaseModel):
     matriz_vinculada: bool = False
     observaciones_operativas: str
     tipo_operativo: str = ""
+    motivo_cita: str = ""
+    referencia_calendario: str = ""
+    jornada_id: str = ""
+    jornada_orden: int = 0
     raw_summary: str
     alertas: list[str]
     lista_para_imprimir: bool = False

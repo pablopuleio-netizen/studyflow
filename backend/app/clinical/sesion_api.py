@@ -5,10 +5,13 @@ from .contexto import contexto_centro, sesion_clinica, ContextoCentro
 from .sesion_piloto import (
     aprobar_usuario,
     cerrar,
+    confirmar_correo_institucional,
     entrar,
     estado_sesion,
     listar_roles,
+    listar_sc_correo,
     listar_solicitudes,
+    listar_usuarios_correo,
     rechazar_usuario,
     registrar,
 )
@@ -39,6 +42,33 @@ def aprobar(usuario_id: int, ctx: ContextoCentro = Depends(contexto_centro), ses
 @router.post("/usuarios/{usuario_id}/rechazar")
 def rechazar(usuario_id: int, ctx: ContextoCentro = Depends(contexto_centro), session: Session = Depends(sesion_clinica)):
     return rechazar_usuario(session, ctx.usuario_id, ctx.centro_id, usuario_id)
+
+
+@router.get("/usuarios/sc")
+def sc_correo(ctx: ContextoCentro = Depends(contexto_centro), session: Session = Depends(sesion_clinica)):
+    """Compat: lista usuarios aprobados del centro (no solo SC)."""
+    return listar_sc_correo(session, ctx.usuario_id, ctx.centro_id)
+
+
+@router.get("/usuarios/aprobados")
+def usuarios_aprobados(ctx: ContextoCentro = Depends(contexto_centro), session: Session = Depends(sesion_clinica)):
+    return listar_usuarios_correo(session, ctx.usuario_id, ctx.centro_id)
+
+
+@router.post("/usuarios/{usuario_id}/correo-institucional")
+def correo_institucional(
+    usuario_id: int,
+    payload: dict,
+    ctx: ContextoCentro = Depends(contexto_centro),
+    session: Session = Depends(sesion_clinica),
+):
+    return confirmar_correo_institucional(
+        session,
+        ctx.usuario_id,
+        ctx.centro_id,
+        usuario_id,
+        str(payload.get("correo") or payload.get("correo_institucional") or ""),
+    )
 
 
 @router.post("")

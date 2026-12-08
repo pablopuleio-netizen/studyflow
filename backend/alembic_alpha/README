@@ -1,0 +1,3 @@
+Migraciones de studyflow_alpha. No usar alembic.ini clínico.
+
+  alembic -c alembic_alpha.ini upgrade head

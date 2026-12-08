@@ -87,12 +87,75 @@ def ordenar_ejecucion(filas: list[str], reglas: list[str]) -> list[str]:
     return consentimiento + aplicar_secuencia(resto, reglas)
 
 
-def numero_visita(visita: str) -> str | None:
-    """Toma el número explícito de visita, como V19 dentro de «Semana 64 / V19»."""
-    hallazgo = re.search(r"\bV(\d+)\b", visita or "", re.IGNORECASE)
+def alias_visita_exacto(visita: str) -> str | None:
+    """Conserva sufijo y «?» (V8B, V8B?). No reduce a V8."""
+    hallazgo = re.search(r"\b(?:visita|v)\s*(\d+)([a-z])?(\?)?(?!\w)", visita or "", re.IGNORECASE)
     if hallazgo is None:
         return None
-    return f"V{int(hallazgo.group(1))}"
+    letra = (hallazgo.group(2) or "").upper()
+    duda = hallazgo.group(3) or ""
+    return f"V{int(hallazgo.group(1))}{letra}{duda}"
+
+
+def numero_visita(visita: str) -> str | None:
+    """Número base de visita para rangos (V19B → V19). V y «visita» son sinónimos."""
+    exacto = alias_visita_exacto(visita)
+    if exacto is None:
+        return None
+    digitos = re.search(r"\d+", exacto)
+    if digitos is None:
+        return None
+    return f"V{int(digitos.group(0))}"
+
+
+def visita_con_sufijo_o_duda(visita: str) -> bool:
+    exacto = alias_visita_exacto(visita) or ""
+    return bool(re.search(r"[A-Z]\??$|\?$", exacto))
+
+
+def visita_sin_esquema_esperado(visita: str) -> bool:
+    """RETEST o repetición de laboratorio suelen no tener sección asociada en ESQUEMAS."""
+    texto = (visita or "").casefold()
+    if re.search(r"\bre[\s-]*test\b|\bretest\b", texto):
+        return True
+    if re.search(r"repeti\w*.{0,20}laborat|laborat\w*.{0,20}repeti|repite?\s+lab(?:oratorio)?\b", texto):
+        return True
+    return False
+
+
+def visita_no_programada(visita: str) -> bool:
+    """UNSCH / visita no programada / turno de procedimiento sin sección de protocolo."""
+    texto = (visita or "").casefold()
+    return bool(re.search(r"visita\s+no\s+programada|\bunsch(?:eduled)?\b|turno\s+de\s+procedimiento", texto))
+
+
+def visita_extension_inicio(visita: str) -> bool:
+    """Inicio de extensión (V1) — no usa la V1 de selección del protocolo base."""
+    return bool(re.search(r"(?i)\bextensi[oó]n\b", visita or ""))
+
+
+def visita_cierre_semana(visita: str) -> str | None:
+    """«W72 · Cierre» / «Semana 72 · Cierre» → etiqueta temporal Semana N para la guía."""
+    if not re.search(r"(?i)\bcierre\b", visita or ""):
+        return None
+    hallazgo = re.search(r"(?i)\b(?:semana|week|w)\s*(\d+)\b", visita or "")
+    if hallazgo is None:
+        return None
+    return f"Semana {int(hallazgo.group(1))}"
+
+
+def _mismo_protocolo_codigo(codigo_calendario: str, codigo_guia: str) -> bool:
+    a = (codigo_calendario or "").strip().casefold()
+    b = (codigo_guia or "").strip().casefold()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ca = _codigo_catalogo(codigo_calendario).casefold()
+    cb = _codigo_catalogo(codigo_guia).casefold()
+    if ca == cb:
+        return True
+    return b.startswith(a) or a.startswith(b)
 
 
 def _ficha_guia(session: Session, config: CaratulaConfig) -> dict:
@@ -210,34 +273,84 @@ def candidatos_guia(session: Session, centro_id: int, codigo_calendario: str, nu
     if not numero:
         return []
     asegurar_guias_drive(session, centro_id)
-    codigo = (codigo_calendario or "").strip().casefold()
+    orden = int(numero[1:])
     configs = session.scalars(select(CaratulaConfig).where(CaratulaConfig.centro_id == centro_id)).all()
     fichas = [
         _ficha_guia(session, config)
         for config in configs
         if config.alias.strip().casefold() == numero.casefold() and protocolo_respaldado(session, centro_id, codigo_calendario, config.protocolo_id)
     ]
+    vistos = {str(item["config_id"]) for item in fichas}
     for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id)).all():
-        if guia.alias_visita.casefold() == numero.casefold() and guia.codigo_protocolo.strip().casefold() == codigo:
-            fichas.append(_ficha_drive(guia))
+        if not _mismo_protocolo_codigo(codigo_calendario, guia.codigo_protocolo):
+            continue
+        if guia.alias_visita.casefold() != numero.casefold() and not _cubre_visita(guia, orden):
+            continue
+        ficha = _ficha_drive(guia)
+        if ficha["config_id"] in vistos:
+            continue
+        fichas.append(ficha)
+        vistos.add(ficha["config_id"])
     return fichas
+
+
+def _orden_seccion_guia(guia: GuiaDrive) -> int:
+    if guia.visita_desde is not None:
+        return int(guia.visita_desde)
+    hallazgo = re.search(r"\b(?:visita|v)\s*(\d+)[a-z]?\b", f"{guia.alias_visita} {guia.seccion}", re.IGNORECASE)
+    return int(hallazgo.group(1)) if hallazgo else 10**9
 
 
 def buscar_en_archivos(session: Session, centro_id: int, codigo: str, visita: str) -> dict:
     """Consulta las guías ya importadas. No lista ni escribe archivos de Drive."""
     asegurar_guias_drive(session, centro_id)
+    if visita_no_programada(visita):
+        return {
+            "encontrados": [],
+            "cercanos": [],
+            "motivo": "Procedimientos sin guía",
+            "ultimo_recurso": False,
+            "sin_esquema_esperado": True,
+        }
+    if visita_sin_esquema_esperado(visita):
+        return {
+            "encontrados": [],
+            "cercanos": [],
+            "motivo": "RETEST o repetición de laboratorio: no suele tener sección asociada en ESQUEMAS.",
+            "ultimo_recurso": True,
+            "sin_esquema_esperado": True,
+        }
     numero = numero_visita(visita)
     texto = (codigo or "").strip()
     guias = session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id)).all()
-    del_protocolo = [guia for guia in guias if guia.codigo_protocolo.strip().casefold() == texto.casefold()]
+    del_protocolo = [guia for guia in guias if _mismo_protocolo_codigo(texto, guia.codigo_protocolo)]
     if not del_protocolo:
-        return {"encontrados": [], "motivo": "No hay un archivo de procedimientos importado para este protocolo."}
+        archivo = _archivo_confirmado(texto)
+        if archivo:
+            del_protocolo = [guia for guia in guias if guia.archivo_id == archivo]
+    if not del_protocolo:
+        return {"encontrados": [], "cercanos": [], "motivo": "No hay un archivo de procedimientos importado para este protocolo.", "ultimo_recurso": True}
     if numero is None:
-        return {"encontrados": [_ficha_drive(guia) for guia in del_protocolo], "motivo": ""}
-    de_la_visita = [guia for guia in del_protocolo if guia.alias_visita.casefold() == numero.casefold()]
-    if not de_la_visita:
-        return {"encontrados": [], "motivo": "El archivo de este protocolo no tiene una sección importada para esta visita."}
-    return {"encontrados": [_ficha_drive(guia) for guia in de_la_visita], "motivo": ""}
+        return {
+            "encontrados": [_ficha_drive(guia) for guia in del_protocolo],
+            "cercanos": [],
+            "motivo": "Elegí la sección que corresponde a esta cita.",
+            "ultimo_recurso": True,
+        }
+    orden = int(numero[1:])
+    de_la_visita = [
+        guia for guia in del_protocolo
+        if guia.alias_visita.casefold() == numero.casefold() or _cubre_visita(guia, orden)
+    ]
+    if de_la_visita:
+        return {"encontrados": [_ficha_drive(guia) for guia in de_la_visita], "cercanos": [], "motivo": "", "ultimo_recurso": False}
+    cercanos = sorted(del_protocolo, key=lambda guia: (abs(_orden_seccion_guia(guia) - orden), _orden_seccion_guia(guia), guia.seccion))
+    return {
+        "encontrados": [],
+        "cercanos": [_ficha_drive(guia) for guia in cercanos[:12]],
+        "motivo": f"No hay sección exacta para {numero}. Elegí una sección cercana del mismo protocolo o usá último recurso en la visita.",
+        "ultimo_recurso": True,
+    }
 
 
 def cobertura_pares(session: Session, centro_id: int, pares: list[dict]) -> list[dict]:
@@ -276,15 +389,16 @@ def confirmar_cobertura(session: Session, centro_id: int, usuario_id: int, codig
         raise ValueError("la visita no tiene un número V explícito")
     if str(config_id).startswith("drive-"):
         origen = session.get(GuiaDrive, int(str(config_id).split("-", 1)[1]))
-        if origen is None or origen.centro_id != centro_id or origen.alias_visita.casefold() != numero.casefold():
+        if origen is None or origen.centro_id != centro_id:
             raise ValueError("esa guía no corresponde a la visita")
-        if origen.codigo_protocolo.strip().casefold() != codigo.strip().casefold():
+        archivo = _archivo_confirmado(codigo)
+        if not _mismo_protocolo_codigo(codigo, origen.codigo_protocolo) and not (archivo and origen.archivo_id == archivo):
             raise ValueError("el protocolo de Calendar no coincide con el código, el alias ni el documento de Drive")
         ficha = _ficha_drive(origen)
         config = None
     else:
         config = session.get(CaratulaConfig, int(config_id))
-        if config is None or config.centro_id != centro_id or config.alias.strip().casefold() != numero.casefold():
+        if config is None or config.centro_id != centro_id:
             raise ValueError("esa guía no corresponde a la visita")
         if not protocolo_respaldado(session, centro_id, codigo, config.protocolo_id):
             raise ValueError("el protocolo de Calendar no coincide con el código, el alias ni el documento de Drive")
@@ -323,11 +437,15 @@ def confirmar_cobertura(session: Session, centro_id: int, usuario_id: int, codig
 
 
 def secciones_operativas(session: Session, centro_id: int, codigo: str) -> list[dict]:
+    from app.clinical.catalogo_sync import _es_guia_nota
+
     asegurar_guias_drive(session, centro_id)
     texto = (codigo or "").strip().casefold()
     vistas = []
     vistos = set()
     for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all():
+        if _es_guia_nota(guia):
+            continue
         propio = guia.codigo_protocolo.strip()
         if propio.casefold() != texto and not propio.casefold().startswith(texto):
             continue
@@ -434,8 +552,13 @@ def _vinculos_esquema() -> list[dict]:
 
 
 def _codigo_catalogo(codigo: str) -> str:
-    """MK sin aclaración es MK 015. 037 identifica el estudio nuevo del catálogo."""
-    return {"mk": "MK 015", "037": "MK 037-00", "easi 0020": "EASI-BIPI 0020"}.get(codigo.strip().casefold(), codigo.strip())
+    """MK sin aclaración es MK 015. EASI sin número es siempre 0020. 037 identifica el estudio nuevo del catálogo."""
+    return {
+        "mk": "MK 015",
+        "037": "MK 037-00",
+        "easi": "EASI-BIPI 0020",
+        "easi 0020": "EASI-BIPI 0020",
+    }.get(codigo.strip().casefold(), codigo.strip())
 
 
 def _archivo_confirmado(codigo: str) -> str:
@@ -456,7 +579,9 @@ def _firma_procedimientos(guia: GuiaDrive) -> tuple:
 def _cubre_visita(guia: GuiaDrive, orden: int) -> bool:
     if guia.visita_desde is not None and guia.visita_hasta is not None and guia.visita_desde <= orden <= guia.visita_hasta:
         return True
-    mencionados = {int(numero) for numero in re.findall(r"\bv\s*(\d+)\b", guia.seccion or "", flags=re.IGNORECASE)}
+    texto = f"{guia.alias_visita or ''} {guia.seccion or ''}"
+    # V y «visita» son el mismo marcador de número de visita.
+    mencionados = {int(numero) for numero in re.findall(r"\b(?:visita|v)\s*(\d+)[a-z]?\b", texto, flags=re.IGNORECASE)}
     return orden in mencionados
 
 
@@ -470,13 +595,17 @@ def _etiquetas_ambiguas(session: Session, centro_id: int, codigo: str) -> str:
 
 
 def _operativas(session: Session, centro_id: int, codigo: str, numero: str) -> list[GuiaDrive]:
+    from app.clinical.catalogo_sync import _es_guia_nota
+
     asegurar_guias_drive(session, centro_id)
     busqueda = {(codigo or "").strip().casefold(), _codigo_catalogo(codigo).casefold()}
     archivo = _archivo_confirmado(codigo)
     orden = int(numero[1:])
     encontradas = [
         guia for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all()
-        if _cubre_visita(guia, orden) and (guia.codigo_protocolo.strip().casefold() in busqueda or (archivo and guia.archivo_id == archivo))
+        if not _es_guia_nota(guia)
+        and _cubre_visita(guia, orden)
+        and (guia.codigo_protocolo.strip().casefold() in busqueda or (archivo and guia.archivo_id == archivo))
     ]
     del_archivo = [guia for guia in encontradas if archivo and guia.archivo_id == archivo]
     return del_archivo or encontradas
@@ -491,17 +620,27 @@ def _titulo_guia(guia: GuiaDrive) -> str:
 
 
 def _marcas_explicitas(visita: str) -> list[tuple[str, int]]:
+    """W≡week/semana y D≡day/día al leer marcas temporales de Calendar."""
     texto = _sin_acento(visita or "")
     marcas = []
-    for tipo in ("semana", "dia", "mes"):
-        for hallazgo in re.finditer(rf"\b{tipo}\s*(\d+)\b", texto, re.IGNORECASE):
+    for tipo, patron in (
+        ("semana", r"(?:semana|week|w)"),
+        ("dia", r"(?:dia|day|d)"),
+        ("mes", r"(?:mes|month)"),
+    ):
+        for hallazgo in re.finditer(rf"\b{patron}\s*(\d+)\b", texto, re.IGNORECASE):
             marcas.append((tipo, int(hallazgo.group(1))))
     return marcas
 
 
 def _guias_por_marca(guias: list[GuiaDrive], marca: tuple[str, int]) -> list[GuiaDrive]:
     tipo, numero = marca
-    patron = re.compile(rf"\b{tipo}\s*{numero}\b", re.IGNORECASE)
+    if tipo == "semana":
+        patron = re.compile(rf"\b(?:semana|week|w)\s*{numero}\b", re.IGNORECASE)
+    elif tipo == "dia":
+        patron = re.compile(rf"\b(?:dia|day|d)\s*{numero}\b", re.IGNORECASE)
+    else:
+        patron = re.compile(rf"\b{tipo}\s*{numero}\b", re.IGNORECASE)
     return [guia for guia in guias if patron.search(_titulo_guia(guia))]
 
 
@@ -533,12 +672,15 @@ def _seccion_temporal(session: Session, centro_id: int, codigo: str, visita: str
     marcas = _marcas_explicitas(visita)
     if not marcas:
         return None
+    from app.clinical.catalogo_sync import _es_guia_nota
+
     asegurar_guias_drive(session, centro_id)
     busqueda = {codigo.strip().casefold(), _codigo_catalogo(codigo).casefold()}
     archivo = _archivo_confirmado(codigo)
     propias = [
         guia for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all()
-        if guia.codigo_protocolo.strip().casefold() in busqueda or (archivo and guia.archivo_id == archivo)
+        if not _es_guia_nota(guia)
+        and (guia.codigo_protocolo.strip().casefold() in busqueda or (archivo and guia.archivo_id == archivo))
     ]
     del_archivo = [guia for guia in propias if archivo and guia.archivo_id == archivo]
     propias = del_archivo or propias
@@ -563,37 +705,145 @@ def _seccion_temporal(session: Session, centro_id: int, codigo: str, visita: str
     return None
 
 
+def _guia_extension(session: Session, centro_id: int, original: str, codigo: str, visita: str, emitir) -> dict:
+    """Resuelve Extensión · V1 sin caer en la V1 de selección del protocolo base."""
+    numero = numero_visita(visita) or "V1"
+    if session is None:
+        return emitir(
+            "Visita de extensión sin guía",
+            [],
+            f"Inicio de extensión ({numero}): falta el esquema de extensión vinculado en Drive.",
+        )
+    from app.clinical.catalogo_sync import _es_guia_nota
+
+    asegurar_guias_drive(session, centro_id)
+    candidatas = [
+        guia
+        for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all()
+        if not _es_guia_nota(guia)
+        and re.search(r"(?i)extensi", f"{guia.codigo_protocolo} {guia.nombre} {guia.seccion}")
+        and (
+            guia.alias_visita.strip().casefold() == numero.casefold()
+            or re.search(rf"(?i)\b(?:visita|v)\s*{re.escape(numero.lstrip('Vv'))}\b", guia.seccion or "")
+            or re.search(r"(?i)visita\s*1\s+es\s+la\s+semana", guia.seccion or "")
+        )
+    ]
+    # Prefer guides tied to the same Maritime family when several exist.
+    if len(candidatas) > 1 and re.search(r"(?i)maritime", original or codigo or ""):
+        afin = [guia for guia in candidatas if re.search(r"(?i)maritime", f"{guia.codigo_protocolo} {guia.nombre}")]
+        if afin:
+            candidatas = afin
+    if len({_firma_procedimientos(guia) for guia in candidatas}) == 1 and candidatas:
+        candidatas = candidatas[:1]
+    if len(candidatas) == 1:
+        origen = candidatas[0]
+        return emitir("", origen.procedimientos, f"Cargado desde Drive. Extensión · Sección {origen.seccion}.", _cargado(origen))
+    if len(candidatas) > 1:
+        secciones = "; ".join(guia.seccion for guia in candidatas[:8])
+        return emitir("Varios documentos posibles", [], f"Hay secciones de extensión distintas: {secciones}.")
+    return emitir(
+        "Visita de extensión sin guía",
+        [],
+        f"Inicio de extensión ({numero}): no hay sección de extensión vinculada en Drive para {original or codigo}.",
+    )
+
+
 def guia_jornada(session: Session, centro_id: int, protocolo: str, visita: str) -> dict:
     """Vincula una visita de Calendar con la sección única de la carpeta operativa. No escribe en Drive ni consulta Alpha."""
     original = (protocolo or "").strip()
     codigo = _codigo_catalogo(original)
+    visita_mostrar = visita
+    cierre_semana = visita_cierre_semana(visita)
+    if cierre_semana:
+        # Cierre W72 → busca Semana 72 (= V21), no un número V del rótulo «Cierre».
+        visita = cierre_semana
+
+    def emitir(motivo: str, procedimientos: list, auditoria: str, cargado: dict | None = None, visita_local: str | None = None) -> dict:
+        return _guia(motivo, procedimientos, auditoria, cargado, visita_mostrar if visita_local is None else visita_local, codigo=original)
+
+    if visita_sin_esquema_esperado(visita_mostrar):
+        return emitir("Sin esquema esperado", [], "RETEST o repetición de laboratorio: no suele tener sección asociada en ESQUEMAS.")
+    if visita_no_programada(visita_mostrar):
+        return emitir("Procedimientos sin guía", [], "Visita no programada o turno de procedimiento: no hay sección específica en ESQUEMAS. El motivo de la cita permanece visible.")
+    if visita_extension_inicio(visita_mostrar):
+        return _guia_extension(session, centro_id, original, codigo, visita_mostrar, emitir)
+    exacto = alias_visita_exacto(visita)
     numero = numero_visita(visita)
+    if exacto and visita_con_sufijo_o_duda(visita):
+        if session is None:
+            return emitir(
+                "Falta confirmar la visita",
+                [],
+                f"Calendar indica {exacto}. Se resuelve solo con una sección exacta o un alias confirmado.",
+            )
+        from app.clinical.catalogo_sync import _es_guia_nota
+
+        asegurar_guias_drive(session, centro_id)
+        archivo = _archivo_confirmado(original) or _archivo_confirmado(codigo)
+        candidatas_exactas = [
+            guia for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all()
+            if not _es_guia_nota(guia)
+            and (
+                guia.alias_visita.strip().casefold() == exacto.casefold()
+                or guia.seccion.strip().casefold().rstrip(":") == exacto.casefold()
+            )
+            and (
+                guia.codigo_protocolo.strip().casefold() in {original.casefold(), codigo.casefold(), _codigo_catalogo(original).casefold(), _codigo_catalogo(codigo).casefold()}
+                or (archivo and guia.archivo_id == archivo)
+            )
+        ]
+        if len(candidatas_exactas) == 1:
+            origen = candidatas_exactas[0]
+            return emitir("", origen.procedimientos, f"Cargado desde Drive. Sección {origen.seccion}.", _cargado(origen))
+        if len(candidatas_exactas) > 1:
+            secciones = "; ".join(guia.seccion for guia in candidatas_exactas[:8])
+            return emitir("Varios documentos posibles", [], f"Hay secciones con procedimientos distintos: {secciones}.")
+        for clave in {original, codigo, _codigo_catalogo(original), _codigo_catalogo(codigo)}:
+            elegida = session.scalar(select(GuiaCobertura).where(
+                GuiaCobertura.centro_id == centro_id,
+                GuiaCobertura.codigo_calendario == clave,
+                GuiaCobertura.alias_visita == exacto,
+            ))
+            if elegida is not None and elegida.guia_drive_id is not None:
+                origen = session.get(GuiaDrive, elegida.guia_drive_id)
+                if origen is not None and origen.estado == "aprobada":
+                    auditoria = f"Alias confirmado {elegida.codigo_calendario}. Documento {elegida.documento}. Sección {elegida.seccion}."
+                    return emitir("", origen.procedimientos, auditoria, None)
+        return emitir(
+            "Falta confirmar la visita",
+            [],
+            f"Calendar indica {exacto}. Se resuelve solo con una sección exacta o un alias confirmado.",
+        )
     if not numero:
+        from app.clinical.catalogo_sync import _es_guia_nota
+
         asegurar_guias_drive(session, centro_id)
         textuales = [
             guia for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all()
-            if guia.codigo_protocolo.strip().casefold() == codigo.casefold() and (guia.alias_visita.casefold() == visita.strip().casefold() or guia.seccion.strip().casefold().rstrip(":") == visita.strip().casefold())
+            if not _es_guia_nota(guia)
+            and guia.codigo_protocolo.strip().casefold() == codigo.casefold()
+            and (guia.alias_visita.casefold() == visita.strip().casefold() or guia.seccion.strip().casefold().rstrip(":") == visita.strip().casefold())
         ]
         if len(textuales) > 1:
             de_la_rama = _por_rama(textuales, visita)
             if isinstance(de_la_rama, str):
-                return _guia(de_la_rama, [], de_la_rama)
+                return emitir(de_la_rama, [], de_la_rama)
             textuales = de_la_rama
         if len(textuales) > 1 and len({_firma_procedimientos(guia) for guia in textuales}) == 1:
             origen = textuales[0]
-            return _guia("", origen.procedimientos, f"Cargado desde Drive. Sección {_cargado(origen, textuales)['seccion']}.", _cargado(origen, textuales), visita)
+            return emitir("", origen.procedimientos, f"Cargado desde Drive. Sección {_cargado(origen, textuales)['seccion']}.", _cargado(origen, textuales))
         if len(textuales) == 1:
             origen = textuales[0]
-            return _guia("", origen.procedimientos, f"Cargado desde Drive. Sección {origen.seccion}.", _cargado(origen), visita)
+            return emitir("", origen.procedimientos, f"Cargado desde Drive. Sección {origen.seccion}.", _cargado(origen))
         if len(textuales) > 1:
             nombres = "; ".join(guia.seccion for guia in textuales[:8])
-            return _guia(f"Falta confirmar la rama. {nombres}.", [], f"Falta confirmar la rama. {nombres}.")
+            return emitir(f"Falta confirmar la rama. {nombres}.", [], f"Falta confirmar la rama. {nombres}.")
         temporal = _seccion_temporal(session, centro_id, codigo, visita)
         if isinstance(temporal, str):
             motivo = temporal if temporal.startswith("Falta confirmar") else "Varios documentos posibles"
-            return _guia(motivo, [], temporal)
+            return emitir(motivo, [], temporal)
         if temporal:
-            return _guia("", temporal[0].procedimientos, f"Cargado desde Drive. Sección {_cargado(temporal[0], temporal)['seccion']}.", _cargado(temporal[0], temporal), visita)
+            return emitir("", temporal[0].procedimientos, f"Cargado desde Drive. Sección {_cargado(temporal[0], temporal)['seccion']}.", _cargado(temporal[0], temporal))
     if numero:
         elegida = None
         for clave in {original, codigo}:
@@ -608,75 +858,112 @@ def guia_jornada(session: Session, centro_id: int, protocolo: str, visita: str) 
             origen = session.get(GuiaDrive, elegida.guia_drive_id)
             if origen is not None and origen.estado == "aprobada":
                 auditoria = f"Alias {elegida.codigo_calendario}. Documento {elegida.documento}. Versión {elegida.version_etiqueta}. Sección {elegida.seccion}. Enlace {origen.enlace}. Modificado {origen.modificado}."
-                return _guia("", origen.procedimientos, auditoria, None, visita)
+                return emitir("", origen.procedimientos, auditoria, None)
         elif elegida is not None:
             config = session.get(CaratulaConfig, elegida.config_id)
             auditoria = f"Alias {elegida.codigo_calendario}. Documento {elegida.documento}. Versión {elegida.version_etiqueta}. Sección {elegida.seccion}."
             if config is None or config.estado != "aprobada":
-                return _guia("Guía pendiente de validación", [], auditoria)
+                return emitir("Guía pendiente de validación", [], auditoria)
             mismas = [item for item in candidatos_guia(session, centro_id, codigo, numero) if item["estado_guia"] == "aprobada"]
             if len(mismas) > 1:
-                return _guia("Guía pendiente de validación", [], auditoria + " Hay más de una guía vigente.")
+                return emitir("Guía pendiente de validación", [], auditoria + " Hay más de una guía vigente.")
             filas = session.scalars(select(CaratulaProcedimiento).where(
                 CaratulaProcedimiento.config_id == config.id,
                 CaratulaProcedimiento.fuente == "drive",
             ).order_by(CaratulaProcedimiento.orden)).all()
-            return _guia("", [fila.nombre for fila in filas], auditoria)
+            return emitir("", [fila.nombre for fila in filas], auditoria)
         operativas = _operativas(session, centro_id, original or codigo, numero)
         if len({_firma_procedimientos(guia) for guia in operativas}) == 1 and operativas:
             operativas = operativas[:1]
+        semanas = [marca[1] for marca in _marcas_explicitas(visita) if marca[0] == "semana"]
+        temporal = _seccion_temporal(session, centro_id, codigo, visita) if semanas or _marcas_explicitas(visita) else None
+
+        def _semana_en_guia(guia: GuiaDrive) -> bool:
+            titulo = _titulo_guia(guia)
+            return any(re.search(rf"\b(?:semana|week|w)\s*{numero_semana}\b", titulo, re.IGNORECASE) for numero_semana in semanas)
+
+        if semanas:
+            semana_en_alguna = any(_semana_en_guia(guia) for guia in operativas)
+            # Una sola sección que ya cubre visita y semana: otra visita con la misma semana no la vuelve ambigua.
+            cubierta_unica = len(operativas) == 1 and semana_en_alguna
+            if not cubierta_unica:
+                if isinstance(temporal, str):
+                    return emitir(
+                        "Falta confirmar la visita",
+                        [],
+                        f"Falta confirmar: Calendar indica {numero} y Semana {semanas[0]}. {temporal}",
+                    )
+                if isinstance(temporal, list) and temporal:
+                    firmas_visita = {_firma_procedimientos(guia) for guia in operativas}
+                    if not firmas_visita or any(_firma_procedimientos(item) not in firmas_visita for item in temporal):
+                        return emitir(
+                            "Falta confirmar la visita",
+                            [],
+                            f"Falta confirmar: Calendar indica {numero} y Semana {semanas[0]}. La semana y la visita apuntan a secciones distintas.",
+                        )
+                if operativas and not semana_en_alguna and (temporal is None or temporal == []):
+                    return emitir(
+                        "Falta confirmar la visita",
+                        [],
+                        f"Falta confirmar: Calendar indica {numero} y Semana {semanas[0]}.",
+                    )
         if len(operativas) > 1:
             secciones = "; ".join(guia.seccion for guia in operativas[:8])
-            return _guia("Varios documentos posibles", [], f"Hay secciones con procedimientos distintos: {secciones}.")
+            return emitir("Varios documentos posibles", [], f"Hay secciones con procedimientos distintos: {secciones}.")
         if len(operativas) == 1:
-            temporal = _seccion_temporal(session, centro_id, codigo, visita)
-            if isinstance(temporal, str):
+            cubierta_unica = bool(semanas) and _semana_en_guia(operativas[0])
+            if isinstance(temporal, str) and not cubierta_unica:
                 motivo = temporal if temporal.startswith("Falta confirmar") else "Varios documentos posibles"
-                return _guia(motivo, [], temporal)
-            if temporal and any(_firma_procedimientos(item) != _firma_procedimientos(operativas[0]) for item in temporal):
-                return _guia("Varios documentos posibles", [], "La semana, el día o el mes de Calendar apuntan a secciones distintas.")
+                return emitir(motivo, [], temporal)
+            if (
+                isinstance(temporal, list)
+                and temporal
+                and any(_firma_procedimientos(item) != _firma_procedimientos(operativas[0]) for item in temporal)
+                and not cubierta_unica
+            ):
+                return emitir("Varios documentos posibles", [], "La semana, el día o el mes de Calendar apuntan a secciones distintas.")
             origen = operativas[0]
-            return _guia("", origen.procedimientos, f"Cargado desde Drive. Sección {origen.seccion}.", _cargado(origen), visita)
+            return emitir("", origen.procedimientos, f"Cargado desde Drive. Sección {origen.seccion}.", _cargado(origen))
         if not operativas:
             ambiguos = _etiquetas_ambiguas(session, centro_id, codigo)
             if ambiguos:
-                return _guia("Protocolo sin vincular", [], ambiguos)
+                return emitir("Protocolo sin vincular", [], ambiguos)
     if not numero:
         if _archivo_confirmado(original):
-            return _guia("Falta confirmar la visita", [], "Falta confirmar la visita.")
+            return emitir("Falta confirmar la visita", [], "Falta confirmar la visita.")
         if re.search(r"\blaboratorio\b", visita or "", re.IGNORECASE):
-            return _guia("Falta confirmar la visita", [], "La cita dice Laboratorio y no tiene una visita numerada.")
-        return _guia("Visita sin guía en Drive", [], "La visita no tiene un número V explícito.")
+            return emitir("Falta confirmar la visita", [], "La cita dice Laboratorio y no tiene una visita numerada.")
+        return emitir("Visita sin guía en Drive", [], "La visita no tiene un número V explícito.")
     candidatas = candidatos_guia(session, centro_id, codigo, numero)
     if not candidatas:
         if any(guia.codigo_protocolo.strip().casefold() == codigo.casefold() for guia in session.scalars(select(GuiaDrive).where(GuiaDrive.centro_id == centro_id, GuiaDrive.operativa.is_(True))).all()):
-            return _guia("Visita sin guía en Drive", [], f"El archivo de {codigo} no tiene una sección para {numero}.")
+            return emitir("Visita sin guía en Drive", [], f"El archivo de {codigo} no tiene una sección para {numero}.")
         protocolos = session.scalars(select(Protocolo).where(Protocolo.centro_id == centro_id)).all()
         if any(protocolo_respaldado(session, centro_id, codigo, item.id) for item in protocolos):
-            return _guia("Visita sin guía en Drive", [], f"No hay guía de Drive para {codigo} {numero}.")
-        return _guia("Protocolo sin vincular", [], "Protocolo sin vincular. No coincide el código, un alias confirmado ni el documento.")
+            return emitir("Visita sin guía en Drive", [], f"No hay guía de Drive para {codigo} {numero}.")
+        return emitir("Protocolo sin vincular", [], "Protocolo sin vincular. No coincide el código, un alias confirmado ni el documento.")
     if len([item for item in candidatas if item["estado_guia"] == "aprobada"]) > 1:
-        return _guia("Guía pendiente de validación", [], "Hay más de una guía vigente. La SC tiene que elegir una.")
+        return emitir("Guía pendiente de validación", [], "Hay más de una guía vigente. La SC tiene que elegir una.")
     guia = candidatas[0]
     auditoria = f"Documento {guia['documento']}. Versión {guia['version']}. Sección {guia['seccion']}. Enlace {guia.get('enlace', '')}. Modificado {guia.get('modificado', '')}."
     if str(guia["config_id"]).startswith("drive-"):
         origen = session.get(GuiaDrive, int(str(guia["config_id"]).split("-", 1)[1]))
         if origen is None or origen.estado != "aprobada":
-            return _guia("Guía pendiente de validación", [], auditoria)
-        return _guia("", origen.procedimientos, auditoria, None, visita)
+            return emitir("Guía pendiente de validación", [], auditoria)
+        return emitir("", origen.procedimientos, auditoria, None)
     if guia["estado_guia"] != "aprobada":
-        return _guia("Guía pendiente de validación", [], auditoria)
+        return emitir("Guía pendiente de validación", [], auditoria)
     config = session.get(CaratulaConfig, guia["config_id"])
     filas = session.scalars(select(CaratulaProcedimiento).where(
         CaratulaProcedimiento.config_id == config.id,
         CaratulaProcedimiento.fuente == "drive",
     ).order_by(CaratulaProcedimiento.orden)).all() if config else []
-    return _guia("", [fila.nombre for fila in filas], auditoria)
+    return emitir("", [fila.nombre for fila in filas], auditoria)
 
 
 def _recorte_por_visita(nombres: list[str], visita: str) -> list[str]:
     """Otra sección del mismo documento, como V801 o ED, no entra si la cita no la nombra."""
-    pedidas = {f"V{int(numero)}" for numero in re.findall(r"\bV(\d+)\b", visita or "", re.IGNORECASE)}
+    pedidas = {f"V{int(numero)}" for numero in re.findall(r"\b(?:visita|v)\s*(\d+)[a-z]?\b", visita or "", re.IGNORECASE)}
     if re.search(r"\bED\b", visita or "", re.IGNORECASE):
         pedidas.add("ED")
     salida = []
@@ -692,15 +979,91 @@ def _recorte_por_visita(nombres: list[str], visita: str) -> list[str]:
     return salida
 
 
-def _guia(motivo: str, procedimientos: list, auditoria: str, cargado: dict | None = None, visita: str = "") -> dict:
+EASI_1378_0020_REF = "Protocolo 1378-0020 · Enmienda 4.0 (08/10/2025) · §5.2.5.1"
+EASI_1378_0020_LOCAL = (
+    "Cortisol local: dentro de las 4 horas posteriores al despertar, cuando sea posible. "
+    f"El cortisol central sigue incluido en el laboratorio de seguridad. [{EASI_1378_0020_REF}]"
+)
+EASI_1378_0020_CENTRAL = (
+    f"Cortisol sérico incluido en el laboratorio central de seguridad [{EASI_1378_0020_REF}]"
+)
+
+
+def _es_easi_1378_0020(codigo: str) -> bool:
+    """Solo EASi-HF Conservado 1378-0020 (EASI 0020 / EASI-BIPI 0020). No 0018/0023/0041."""
+    crudo = (codigo or "").strip()
+    plano = re.sub(r"[^a-z0-9]+", " ", crudo.casefold())
+    if re.search(r"\b(0018|0023|0041)\b", plano):
+        return False
+    if re.search(r"\b1378\s*0020\b", plano):
+        return True
+    canon = _codigo_catalogo(crudo).casefold()
+    return "easi" in canon and "0020" in canon and not re.search(r"\b(0018|0023|0041)\b", canon)
+
+
+def _es_prueba_cortisol_horario_fijo(texto: str) -> bool:
+    bajo = (texto or "").casefold()
+    if "cortisol" not in bajo:
+        return False
+    return bool(re.search(r"antes\s+de\s+las\s*0?9|0?9\s*:\s*00|0?9\s*hs\b|prueba\s+de\s+cortisol", bajo))
+
+
+def _es_linea_labo_esquema(texto: str) -> bool:
+    return bool(re.match(r"^\s*labo\b", texto or "", re.IGNORECASE))
+
+
+def _ajustar_nombres_cortisol_easi_0020(codigo: str, visita: str, nombres: list[str]) -> list[str]:
+    """Enmienda 4.0 §5.2.5.1: V3/V4 cortisol local+central; V6/V10 cortisol solo en lab central."""
+    if not _es_easi_1378_0020(codigo):
+        return nombres
+    numero = numero_visita(visita)
+    if numero in {"V3", "V4"}:
+        salida = []
+        reemplazada = False
+        for nombre in nombres:
+            if _es_prueba_cortisol_horario_fijo(nombre):
+                if not reemplazada:
+                    salida.append(EASI_1378_0020_LOCAL)
+                    reemplazada = True
+                continue
+            salida.append(nombre)
+        if not reemplazada:
+            salida.append(EASI_1378_0020_LOCAL)
+        return salida
+    if numero in {"V6", "V10"}:
+        salida = []
+        lab_ajustado = False
+        for nombre in nombres:
+            if _es_prueba_cortisol_horario_fijo(nombre):
+                continue
+            if _es_linea_labo_esquema(nombre) and not lab_ajustado:
+                if EASI_1378_0020_CENTRAL.casefold() in nombre.casefold():
+                    salida.append(nombre)
+                else:
+                    salida.append(f"{nombre.rstrip(' .;')} · {EASI_1378_0020_CENTRAL}")
+                lab_ajustado = True
+                continue
+            salida.append(nombre)
+        if not lab_ajustado:
+            salida.append(f"LABO · {EASI_1378_0020_CENTRAL}")
+        return salida
+    return nombres
+
+
+def _guia(motivo: str, procedimientos: list, auditoria: str, cargado: dict | None = None, visita: str = "", codigo: str = "") -> dict:
     crudos = []
     for item in procedimientos or []:
         if isinstance(item, dict):
+            if item.get("tipo") in {"nota", "alcance"}:
+                continue
             crudos.append((item.get("nombre") or "", item.get("condicion") or ""))
         else:
             crudos.append((str(item), ""))
     nombres = _recorte_por_visita([nombre for nombre, _condicion in crudos], visita) if visita else [nombre for nombre, _condicion in crudos]
     items = [{"nombre": nombre, "condicion": condicion} for nombre, condicion in crudos[: len(nombres)]]
+    nombres = _ajustar_nombres_cortisol_easi_0020(codigo, visita, [item["nombre"] for item in items])
+    por_nombre = {item["nombre"]: item["condicion"] for item in items}
+    items = [{"nombre": nombre, "condicion": por_nombre.get(nombre, "")} for nombre in nombres]
     return {"motivo": motivo, "procedimientos": [item["nombre"] for item in items], "items": items, "auditoria": auditoria, "cargado": cargado}
 
 

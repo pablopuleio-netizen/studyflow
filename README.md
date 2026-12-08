@@ -50,7 +50,7 @@ npm run dev
 
 ## Módulo clínico
 
-La agenda y Google Calendar siguen igual. El esquema clínico vive en PostgreSQL y se versiona con Alembic (`backend/alembic`). Cada protocolo pertenece a un centro. Las decisiones del modelo multi-centro están en `docs/arquitectura-multicentro.md`. La identificación local y lo que se reemplaza al autenticar están en `docs/autenticacion.md`. Cómo importar una exportación de Alpha está en `docs/importacion-alpha.md`. No hay participantes ni pantallas clínicas, y no hay conector automático con Alpha.
+La agenda y Google Calendar siguen igual. El esquema clínico vive en PostgreSQL (`studyflow_clinical`) y se versiona con Alembic (`backend/alembic`). La extracción administrativa de Alpha usa una base paralela `studyflow_alpha` (`backend/alembic_alpha`, `POST /api/alpha-raw/estructura`) y no escribe en el esquema clínico. Cada protocolo pertenece a un centro. Las decisiones del modelo multi-centro están en `docs/arquitectura-multicentro.md`. La identificación local y lo que se reemplaza al autenticar están en `docs/autenticacion.md`. Cómo importar una exportación de Alpha al clínico está en `docs/importacion-alpha.md`. No hay conector automático con Alpha.
 
 `GET /api/clinical/status` informa si PostgreSQL responde. Si el servicio no está levantado, `connected` queda en false.
 
@@ -61,11 +61,14 @@ docker compose up --build
 docker compose exec backend alembic upgrade head
 ```
 
+## Google Calendar (escritura por SC)
+
+Los Study Coordinators de CEMEDIC conectan su cuenta Google desde Coordinación. Guía de OAuth y redirect URI: `docs/calendar-escritura-oauth.md`. Drive y Screening siguen en solo lectura.
+
 ## Próximos pasos
 
-1. OAuth de Google y sincronización de calendarios en modo lectura.
-2. Registro controlado protocolo -> Calendar -> Screening -> matriz vigente.
-3. Importación de matrices validadas.
-4. Cruce con Screening y cálculo de ventanas.
-5. Generación semanal DOCX/PDF.
+1. Registro controlado protocolo -> Calendar -> Screening -> matriz vigente.
+2. Importación de matrices validadas.
+3. Cruce con Screening y cálculo de ventanas.
+4. Generación semanal DOCX/PDF.
 

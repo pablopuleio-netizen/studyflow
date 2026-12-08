@@ -37,6 +37,10 @@ class Visit(BaseModel):
     printable: bool = False
     operational_type: str = ""
     calendar_indications: list[str] = []
+    visit_motivo: str = ""
+    calendar_reference: str = ""
+    jornada_id: str = ""
+    jornada_orden: int = 0
     screening_estado: str = ""
     screening_detalle: str = ""
     screening_nacimiento: str = ""

@@ -1,5 +1,14 @@
 STUDYFLOW - EXTRACTOR DE ESTRUCTURA DE ALPHA
-VERSION 0.8.0
+VERSION 0.9.8
+
+Exportar todos los protocolos: con Alpha abierto (ideal /admin/protocols),
+lista GET /api/v1/protocols/ y por cada id baja hojas + formularios activos.
+Descarga un JSON conjunto y POST a studyflow_alpha por protocolo.
+Si el contenido no cambió, StudyFlow reutiliza la última corrida (sin duplicar).
+
+Exportar estructura del protocolo: con la ficha admin
+/admin/protocols/{id} abierta, baja un solo protocolo.
+No escribe en studyflow_clinical ni en Alpha. No usa visitTracking ni pacientes.
 
 Lee los valores visibles de cada control. Arma las tomas de signos vitales. No trata una repetición de Hora, TA y FC como etiqueta mal asociada. Si antecedentes o medicación concomitante no tienen registros, lo informa y no pulsa Agregar. Toma la evolución de la columna derecha y contrasta conteos y horarios. Compara procedimientos con el fin del consentimiento. El radar no alerta un archivo validado; si está destildado y la fecha de revisión supera 7 días, alerta al médico y a los coordinadores. Si falta un dato, el hallazgo queda como no evaluable.
 

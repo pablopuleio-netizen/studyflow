@@ -593,6 +593,11 @@ class Usuario(Base):
     activo: Mapped[bool] = mapped_column(default=True)
     estado_cuenta: Mapped[str] = mapped_column(String(20), default="aprobado")
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Correo institucional CEMEDIC confirmado por el administrador (para OAuth Calendar).
+    correo_institucional: Mapped[str] = mapped_column(String(200), default="")
+    correo_institucional_confirmado: Mapped[bool] = mapped_column(default=False)
+    # Cuenta Google que autorizó escritura Calendar para este SC (no se comparte).
+    cuenta_google_calendar: Mapped[str] = mapped_column(String(200), default="")
 
 
 class SesionAcceso(Base):
@@ -604,6 +609,7 @@ class SesionAcceso(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
     vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rol_codigo: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class Rol(Base):
@@ -754,6 +760,26 @@ class AsignacionProtocoloCita(Base):
     visita_asignada: Mapped[str] = mapped_column(String(80), default="")
 
 
+class JornadaVinculo(Base):
+    """W72 cierre + Extensión V1 en la misma jornada. El ID de extensión puede quedar pendiente."""
+
+    __tablename__ = "jornada_vinculo"
+    __table_args__ = (UniqueConstraint("centro_id", "jornada_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    jornada_id: Mapped[str] = mapped_column(String(240))
+    fecha: Mapped[str] = mapped_column(String(32))
+    cita_cierre_id: Mapped[str] = mapped_column(String(240), default="")
+    cita_inicio_id: Mapped[str] = mapped_column(String(240), default="")
+    participante_cierre: Mapped[str] = mapped_column(String(80), default="")
+    participante_extension: Mapped[str] = mapped_column(String(80), default="")
+    confirmada: Mapped[bool] = mapped_column(Boolean, default=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"), nullable=True)
+    registrada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actualizada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class CaratulaEmitida(Base):
     """Copia congelada. Una matriz posterior no la reescribe."""
 
@@ -826,8 +852,84 @@ class EventoAuditoria(Base):
     despues: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
+class ReglaAuditoriaClinica(Base):
+    """Catálogo estable de reglas de auditoría clínica (Etapa 3)."""
+
+    __tablename__ = "regla_auditoria_clinica"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(80), unique=True)
+    categoria: Mapped[str] = mapped_column(String(40))
+    descripcion: Mapped[str] = mapped_column(String(400))
+    familia: Mapped[str] = mapped_column(String(24), default="general")
+    alcance: Mapped[str] = mapped_column(String(24), default="serie_visitas")
+    activa: Mapped[bool] = mapped_column(Boolean, default=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ReglaAuditoriaVersion(Base):
+    """Parámetros versionados (globales o por centro/protocolo)."""
+
+    __tablename__ = "regla_auditoria_version"
+    __table_args__ = (UniqueConstraint("regla_id", "centro_id", "protocolo", "version", name="uq_regla_version_alcance"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    regla_id: Mapped[int] = mapped_column(ForeignKey("regla_auditoria_clinica.id"))
+    centro_id: Mapped[int | None] = mapped_column(ForeignKey("centro.id"), nullable=True)
+    protocolo: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    parametros: Mapped[dict] = mapped_column(JSON)
+    etiqueta: Mapped[str] = mapped_column(String(200), default="umbrales orientativos QA")
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class HallazgoClinico(Base):
+    """Hallazgo clínico persistido (independiente de HallazgoOperativo)."""
+
+    __tablename__ = "hallazgo_clinico"
+    __table_args__ = (UniqueConstraint("centro_id", "identidad", name="uq_hallazgo_clinico_identidad"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    identidad: Mapped[str] = mapped_column(String(120))
+    regla_codigo: Mapped[str] = mapped_column(String(80))
+    regla_version: Mapped[int] = mapped_column(Integer)
+    categoria: Mapped[str] = mapped_column(String(40))
+    protocolo: Mapped[str] = mapped_column(String(80))
+    participante: Mapped[str] = mapped_column(String(64))
+    visita: Mapped[str] = mapped_column(String(40))
+    visita_origen: Mapped[str] = mapped_column(String(64))
+    fecha_clinica: Mapped[date | None] = mapped_column(Date, nullable=True)
+    huella_evidencia: Mapped[str] = mapped_column(String(64))
+    motivo: Mapped[str] = mapped_column(String(400))
+    valores: Mapped[dict] = mapped_column(JSON)
+    evidencia: Mapped[dict] = mapped_column(JSON)
+    vigencia: Mapped[str] = mapped_column(String(24), default="vigente")
+    estado_revision: Mapped[str] = mapped_column(String(32), default="pendiente")
+    responsable_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"), nullable=True)
+    observaciones: Mapped[str] = mapped_column(String(500), default="")
+    detectado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    evaluado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    fuente_datos: Mapped[str] = mapped_column(String(16), default="demo")
+
+
+class HallazgoClinicoEvento(Base):
+    """Historial append-only de detección/revisión de hallazgos clínicos."""
+
+    __tablename__ = "hallazgo_clinico_evento"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    hallazgo_id: Mapped[int] = mapped_column(ForeignKey("hallazgo_clinico.id", ondelete="CASCADE"))
+    accion: Mapped[str] = mapped_column(String(40))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"), nullable=True)
+    ocurrido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    antes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    despues: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
 class MedicionHistorica(Base):
-    """Medición importada desde una captura de Alpha. La evolución en texto no entra acá."""
+    """Valor vigente importado desde Alpha. La evolución en texto no entra acá."""
 
     __tablename__ = "medicion_historica"
     __table_args__ = (UniqueConstraint("centro_id", "origen_id"),)
@@ -835,22 +937,69 @@ class MedicionHistorica(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
     protocolo: Mapped[str] = mapped_column(String(80))
+    protocolo_etiqueta_alpha: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    protocolo_id: Mapped[int | None] = mapped_column(ForeignKey("protocolo.id"), nullable=True)
     participante: Mapped[str] = mapped_column(String(64))
     visita: Mapped[str] = mapped_column(String(40))
     visita_origen: Mapped[str] = mapped_column(String(64))
     fecha: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fecha_clinica: Mapped[date | None] = mapped_column(Date, nullable=True)
+    registrado_en_alpha: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     es_basal: Mapped[bool] = mapped_column(Boolean, default=False)
+    rol_visita: Mapped[str] = mapped_column(String(16), default="desconocido")
     variable: Mapped[str] = mapped_column(String(40))
     toma: Mapped[int | None] = mapped_column(Integer, nullable=True)
     valor: Mapped[str] = mapped_column(String(40))
+    valor_original: Mapped[str | None] = mapped_column(String(80), nullable=True)
     unidad: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    unidad_original: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    unidad_canonica: Mapped[str | None] = mapped_column(String(24), nullable=True)
     hora: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    posicion: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    disponibilidad: Mapped[str] = mapped_column(String(8), default="si")
     referencia_alpha: Mapped[str] = mapped_column(String(80))
+    formulario_alpha_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     origen_id: Mapped[str] = mapped_column(String(200))
+    fuente: Mapped[str] = mapped_column(String(16), default="desconocido")
     seccion: Mapped[str | None] = mapped_column(String(80), nullable=True)
     capturado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
     observado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     importado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MedicionHistoricaRevision(Base):
+    """Snapshot append-only del valor vigente antes de una corrección."""
+
+    __tablename__ = "medicion_historica_revision"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    medicion_id: Mapped[int] = mapped_column(ForeignKey("medicion_historica.id", ondelete="CASCADE"))
+    origen_id: Mapped[str] = mapped_column(String(200))
+    protocolo: Mapped[str] = mapped_column(String(80))
+    participante: Mapped[str] = mapped_column(String(64))
+    visita: Mapped[str] = mapped_column(String(40))
+    visita_origen: Mapped[str] = mapped_column(String(64))
+    variable: Mapped[str] = mapped_column(String(40))
+    toma: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    valor: Mapped[str] = mapped_column(String(40))
+    valor_original: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    unidad: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    unidad_original: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    unidad_canonica: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    hora: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    posicion: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    disponibilidad: Mapped[str] = mapped_column(String(8))
+    referencia_alpha: Mapped[str] = mapped_column(String(80))
+    formulario_alpha_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    seccion: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    fecha_clinica: Mapped[date | None] = mapped_column(Date, nullable=True)
+    registrado_en_alpha: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    importado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    capturado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reemplazado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reemplazado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class PasoCita(Base):
@@ -872,7 +1021,7 @@ class PasoCita(Base):
 
 
 class HorarioVisita(Base):
-    """Hora manual de un procedimiento. No es la marca de paso."""
+    """Hora de un procedimiento. origen: paso | manual | NULL (legado/desconocido)."""
 
     __tablename__ = "horario_visita"
     __table_args__ = (UniqueConstraint("centro_id", "fecha", "cita_id", "procedimiento"),)
@@ -883,6 +1032,51 @@ class HorarioVisita(Base):
     cita_id: Mapped[str] = mapped_column(String(180))
     procedimiento: Mapped[str] = mapped_column(String(160))
     hora: Mapped[str] = mapped_column(String(5))
+    usuario_id: Mapped[int] = mapped_column(Integer)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    origen: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    paso_cita_id: Mapped[int | None] = mapped_column(ForeignKey("paso_cita.id", ondelete="SET NULL"), nullable=True)
+
+
+class AtencionMedicion(Base):
+    """Signos vitales y antropometría de Atención médica. Una fila por variable/toma."""
+
+    __tablename__ = "atencion_medicion"
+    __table_args__ = (UniqueConstraint("centro_id", "fecha", "cita_id", "variable", "toma"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    fecha: Mapped[date] = mapped_column(Date)
+    cita_id: Mapped[str] = mapped_column(String(180))
+    participante: Mapped[str] = mapped_column(String(64), default="")
+    protocolo: Mapped[str] = mapped_column(String(80), default="")
+    visita: Mapped[str] = mapped_column(String(40), default="")
+    variable: Mapped[str] = mapped_column(String(40))
+    toma: Mapped[int] = mapped_column(Integer, default=0)
+    valor: Mapped[str] = mapped_column(String(40))
+    unidad: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    hora: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    usuario_id: Mapped[int] = mapped_column(Integer)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AtencionNota(Base):
+    """Nota de Atención médica (coord + EA / med concomitante). Por cita y día."""
+
+    __tablename__ = "atencion_nota"
+    __table_args__ = (UniqueConstraint("centro_id", "fecha", "cita_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    fecha: Mapped[date] = mapped_column(Date)
+    cita_id: Mapped[str] = mapped_column(String(180))
+    participante: Mapped[str] = mapped_column(String(64), default="")
+    protocolo: Mapped[str] = mapped_column(String(80), default="")
+    visita: Mapped[str] = mapped_column(String(40), default="")
+    texto: Mapped[str] = mapped_column(Text, default="")
+    eventos_adversos: Mapped[str] = mapped_column(String(8), default="")
+    med_concomitante: Mapped[str] = mapped_column(String(8), default="")
+    detalle: Mapped[str] = mapped_column(Text, default="")
     usuario_id: Mapped[int] = mapped_column(Integer)
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -900,6 +1094,28 @@ class HorarioCambio(Base):
     hora: Mapped[str] = mapped_column(String(5))
     usuario_id: Mapped[int] = mapped_column(Integer)
     cambiado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AvisoCircuito(Base):
+    """Aviso operativo del circuito de visita. Una fila por destinatario e hito."""
+
+    __tablename__ = "aviso_circuito"
+    __table_args__ = (UniqueConstraint("centro_id", "clave"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    fecha: Mapped[date] = mapped_column(Date)
+    cita_id: Mapped[str] = mapped_column(String(180), default="")
+    paciente: Mapped[str] = mapped_column(String(80), default="")
+    nombre: Mapped[str] = mapped_column(String(160), default="")
+    protocolo: Mapped[str] = mapped_column(String(80), default="")
+    visita: Mapped[str] = mapped_column(String(40), default="")
+    destinatario: Mapped[str] = mapped_column(String(40))
+    texto: Mapped[str] = mapped_column(String(160))
+    clave: Mapped[str] = mapped_column(String(220))
+    accion: Mapped[str] = mapped_column(String(40))
+    usuario_id: Mapped[int] = mapped_column(Integer)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Llegada(Base):
@@ -951,6 +1167,73 @@ class ColaCaptura(Base):
     estado: Mapped[str] = mapped_column(String(16), default="pendiente")
     ultimo_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InventarioAlphaConsulta(Base):
+    """Consulta fechada del inventario autorizado leído por la extensión (solo lectura Alpha)."""
+
+    __tablename__ = "inventario_alpha_consulta"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    protocolo: Mapped[str] = mapped_column(String(80))
+    protocolo_alpha_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    participante: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    alcance: Mapped[str] = mapped_column(String(16), default="protocolo")
+    consultado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    procedencia: Mapped[str] = mapped_column(String(32), default="extension_alpha")
+    paginas_leidas: Mapped[int] = mapped_column(Integer, default=0)
+    page_size: Mapped[int] = mapped_column(Integer, default=5)
+    corte: Mapped[str] = mapped_column(String(32), default="desconocido")
+    total_alpha: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    filas_leidas: Mapped[int] = mapped_column(Integer, default=0)
+    denominador_confiable: Mapped[bool] = mapped_column(Boolean, default=False)
+    participantes: Mapped[int] = mapped_column(Integer, default=0)
+    visitas: Mapped[int] = mapped_column(Integer, default=0)
+    futuras: Mapped[int] = mapped_column(Integer, default=0)
+    registradas: Mapped[int] = mapped_column(Integer, default=0)
+    capturadas: Mapped[int] = mapped_column(Integer, default=0)
+    parciales: Mapped[int] = mapped_column(Integer, default=0)
+    sin_mediciones_aplicables: Mapped[int] = mapped_column(Integer, default=0)
+    desconocidas: Mapped[int] = mapped_column(Integer, default=0)
+    detalle: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    usuario_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class SincronizacionHistorica(Base):
+    """Trabajo de sincronización histórica impulsado por la extensión (Alpha solo lectura)."""
+
+    __tablename__ = "sincronizacion_historica"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    alcance: Mapped[str] = mapped_column(String(16))
+    protocolo: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    participante: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    estado: Mapped[str] = mapped_column(String(24), default="pendiente")
+    motivo_bloqueo: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    extension_heartbeat: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    iniciado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finalizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ultima_exitosa_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cursor_participante: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cursor_visita: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    participantes_procesados: Mapped[int] = mapped_column(Integer, default=0)
+    visitas_procesadas: Mapped[int] = mapped_column(Integer, default=0)
+    capturas_nuevas: Mapped[int] = mapped_column(Integer, default=0)
+    capturas_actualizadas: Mapped[int] = mapped_column(Integer, default=0)
+    capturas_sin_cambio: Mapped[int] = mapped_column(Integer, default=0)
+    errores: Mapped[int] = mapped_column(Integer, default=0)
+    total_estimado: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    progreso_pct: Mapped[int] = mapped_column(Integer, default=0)
+    cancelar: Mapped[bool] = mapped_column(Boolean, default=False)
+    detalle: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    usuario_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    inventario_consulta_id: Mapped[int | None] = mapped_column(
+        ForeignKey("inventario_alpha_consulta.id"), nullable=True
+    )
 
 
 class AuditoriaInmutable(RuntimeError):

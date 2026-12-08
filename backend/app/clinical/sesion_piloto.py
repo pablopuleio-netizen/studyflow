@@ -35,12 +35,13 @@ def clave_valida(clave: str, guardada: str | None) -> bool:
     return hmac.compare_digest(candidato, digest)
 
 
-def abrir(session: Session, usuario_id: int, response: Response) -> None:
+def abrir(session: Session, usuario_id: int, response: Response, rol_codigo: str = "") -> None:
     token = secrets.token_urlsafe(32)
     session.add(SesionAcceso(
         token_hash=hashlib.sha256(token.encode()).hexdigest(),
         usuario_id=usuario_id,
         vence_en=datetime.now(timezone.utc) + timedelta(hours=_HORAS),
+        rol_codigo=(rol_codigo or "").strip().casefold() or None,
     ))
     session.flush()
     response.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=_HORAS * 3600, path="/")
@@ -54,9 +55,7 @@ def cerrar(session: Session, request: Request, response: Response) -> None:
     response.delete_cookie(COOKIE, path="/")
 
 
-def usuario_de_sesion(session: Session, request: Request) -> tuple[int, None]:
-    if os.getenv("STUDYFLOW_IDENTIDAD", "local") == "local":
-        raise HTTPException(status_code=503, detail="el piloto no está activo")
+def _sesion_vigente(session: Session, request: Request) -> SesionAcceso:
     token = request.cookies.get(COOKIE) or ""
     fila = _fila(session, token)
     if fila is None:
@@ -64,7 +63,28 @@ def usuario_de_sesion(session: Session, request: Request) -> tuple[int, None]:
     vence = fila.vence_en if fila.vence_en.tzinfo else fila.vence_en.replace(tzinfo=timezone.utc)
     if vence < datetime.now(timezone.utc):
         raise HTTPException(status_code=401, detail="sesión no iniciada")
-    return fila.usuario_id, None
+    return fila
+
+
+def usuario_desde_cookie(session: Session, request: Request) -> int:
+    """Usuario de la cookie httponly validada en servidor. No lee X-Usuario-Id."""
+    return _sesion_vigente(session, request).usuario_id
+
+
+def usuario_de_sesion(session: Session, request: Request) -> tuple[int, None]:
+    if os.getenv("STUDYFLOW_IDENTIDAD", "local") == "local":
+        raise HTTPException(status_code=503, detail="el piloto no está activo")
+    return usuario_desde_cookie(session, request), None
+
+
+def roles_activos_sesion(session: Session, request: Request) -> list[str]:
+    """Rol elegido al ingresar; si la sesión es vieja, todos los roles del usuario."""
+    fila = _sesion_vigente(session, request)
+    todos = _roles_usuario(session, fila.usuario_id)
+    activo = (fila.rol_codigo or "").strip().casefold()
+    if activo and activo in todos:
+        return [activo]
+    return sorted(todos)
 
 
 def estado_sesion(session: Session, request: Request) -> dict:
@@ -72,20 +92,37 @@ def estado_sesion(session: Session, request: Request) -> dict:
     if os.getenv("STUDYFLOW_IDENTIDAD", "local") == "local":
         return {"autenticado": False, "modo": "local"}
     try:
-        usuario_id, _centro = usuario_de_sesion(session, request)
+        fila = _sesion_vigente(session, request)
     except HTTPException:
         return {"autenticado": False, "modo": "sesion"}
-    usuario = session.get(Usuario, usuario_id)
+    usuario = session.get(Usuario, fila.usuario_id)
     if usuario is None or not _cuenta_habilitada(usuario):
         return {"autenticado": False, "modo": "sesion"}
-    roles = sorted(_roles_usuario(session, usuario.id))
+    roles = roles_activos_sesion(session, request)
+    correo_ok = bool(usuario.correo_institucional_confirmado and (usuario.correo_institucional or "").strip())
+    google_conectado = False
+    if correo_ok:
+        from ..cuenta_google.oauth import estado_vinculo
+
+        google_conectado = bool(
+            estado_vinculo(
+                usuario.id,
+                correo_institucional=usuario.correo_institucional or "",
+                correo_confirmado=True,
+                cuenta_google_db=usuario.cuenta_google_calendar or "",
+            ).get("conectado")
+        )
     return {
         "autenticado": True,
         "modo": "sesion",
         "usuario_id": usuario.id,
         "nombre": usuario.nombre_para_mostrar,
         "roles": roles,
+        "rol_activo": roles[0] if len(roles) == 1 else (fila.rol_codigo or ""),
         "es_administrador": "administrador" in roles,
+        "correo_institucional_confirmado": correo_ok,
+        "google_conectado": google_conectado,
+        "requiere_mi_cuenta_google": not google_conectado,
     }
 
 
@@ -95,6 +132,7 @@ _ROLES_ACCESO = {
     "coordinador",
     "farmaceutico",
     "laboratorio",
+    "recepcion",
     "administrador",
 }
 
@@ -122,7 +160,7 @@ def entrar(session: Session, cuenta: str, clave: str, response: Response, rol: s
     elegido = _rol_pedido(session, rol)
     if not _usuario_tiene_rol(session, usuario.id, elegido.id):
         raise HTTPException(status_code=403, detail="esa cuenta no tiene el rol elegido")
-    abrir(session, usuario.id, response)
+    abrir(session, usuario.id, response, rol_codigo=elegido.codigo)
     return {"usuario_id": usuario.id, "nombre": usuario.nombre_para_mostrar, "rol": elegido.codigo}
 
 
@@ -223,6 +261,90 @@ def rechazar_usuario(session: Session, actor_id: int, centro_id: int, usuario_id
         asignacion.hasta = ahora
     session.flush()
     return {"usuario_id": usuario.id, "estado_cuenta": RECHAZADO, "activo": False}
+
+
+_CORREO = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+def listar_sc_correo(session: Session, actor_id: int, centro_id: int) -> dict:
+    """Usuarios activos y aprobados del centro (admin confirma correo institucional)."""
+    return listar_usuarios_correo(session, actor_id, centro_id)
+
+
+def listar_usuarios_correo(session: Session, actor_id: int, centro_id: int) -> dict:
+    """Cuentas activas/aprobadas del centro para confirmar correo institucional (todos los roles)."""
+    _exigir_administrador(session, actor_id, centro_id)
+    filas = session.execute(
+        select(Usuario, Rol.codigo, Rol.nombre)
+        .join(Asignacion, Asignacion.usuario_id == Usuario.id)
+        .join(Rol, Rol.id == Asignacion.rol_id)
+        .where(
+            Asignacion.centro_id == centro_id,
+            Asignacion.hasta.is_(None),
+            Rol.codigo.in_(sorted(_ROLES_ACCESO)),
+            Usuario.activo.is_(True),
+            Usuario.estado_cuenta == APROBADO,
+            Usuario.cuenta.is_not(None),
+        )
+        .order_by(Usuario.nombre_para_mostrar)
+    ).all()
+    vistos: set[int] = set()
+    usuarios = []
+    for usuario, rol_codigo, rol_nombre in filas:
+        if usuario.id in vistos:
+            continue
+        vistos.add(usuario.id)
+        usuarios.append({
+            "usuario_id": usuario.id,
+            "cuenta": usuario.cuenta,
+            "nombre": usuario.nombre_para_mostrar,
+            "rol": rol_codigo,
+            "rol_nombre": rol_nombre,
+            "correo_institucional": usuario.correo_institucional or "",
+            "correo_institucional_confirmado": bool(usuario.correo_institucional_confirmado),
+            "cuenta_google_calendar": usuario.cuenta_google_calendar or "",
+            "estado_cuenta": usuario.estado_cuenta,
+        })
+    return {"usuarios": usuarios}
+
+
+def confirmar_correo_institucional(
+    session: Session,
+    actor_id: int,
+    centro_id: int,
+    usuario_id: int,
+    correo: str,
+) -> dict:
+    """El administrador confirma el correo institucional (requisito para vincular Google)."""
+    _exigir_administrador(session, actor_id, centro_id)
+    correo = (correo or "").strip()
+    if not _CORREO.match(correo):
+        raise HTTPException(status_code=400, detail="indicá un correo institucional válido")
+    usuario = session.get(Usuario, usuario_id)
+    if usuario is None or not usuario.cuenta:
+        raise HTTPException(status_code=404, detail="usuario no encontrado")
+    if not usuario.activo or (usuario.estado_cuenta or "").strip().lower() != APROBADO:
+        raise HTTPException(status_code=409, detail="solo se confirma correo de cuentas activas y aprobadas")
+    roles = _roles_usuario(session, usuario.id)
+    if not (roles & _ROLES_ACCESO):
+        raise HTTPException(status_code=403, detail="ese usuario no tiene un rol de acceso al piloto")
+    pertenece = session.scalar(
+        select(Asignacion.id).where(
+            Asignacion.usuario_id == usuario.id,
+            Asignacion.centro_id == centro_id,
+            Asignacion.hasta.is_(None),
+        )
+    )
+    if pertenece is None:
+        raise HTTPException(status_code=403, detail="el usuario no pertenece a este centro")
+    usuario.correo_institucional = correo
+    usuario.correo_institucional_confirmado = True
+    session.flush()
+    return {
+        "usuario_id": usuario.id,
+        "correo_institucional": usuario.correo_institucional,
+        "correo_institucional_confirmado": True,
+    }
 
 
 def _cuenta_habilitada(usuario: Usuario) -> bool:

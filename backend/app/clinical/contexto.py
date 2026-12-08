@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .database import session_scope
 from .models import Asignacion, ProtocoloCentro, Usuario
-from .sesion_piloto import usuario_de_sesion
+from .sesion_piloto import usuario_de_sesion, usuario_desde_cookie
 
 
 @dataclass(frozen=True)
@@ -58,4 +58,53 @@ def contexto_centro(request: Request, session: Session = Depends(sesion_clinica)
         usuario_id, centro_pedido = int(texto), int(centro) if centro else None
     else:
         usuario_id, centro_pedido = usuario_de_sesion(session, request)
+    return resolver_contexto(session, usuario_id, centro_pedido)
+
+
+def contexto_extension(request: Request, session: Session = Depends(sesion_clinica)) -> ContextoCentro:
+    """Puente extensión ↔ API: cookie de sesión si existe; si no, X-Usuario-Id.
+
+    La extensión Chrome no envía la cookie httponly de StudyFlow (origen distinto).
+    Sigue exigiendo usuario activo/aprobado y asignación de centro vía resolver_contexto.
+    """
+    centro = request.headers.get("X-Centro-Id")
+    centro_pedido = int(centro) if centro else None
+    if os.getenv("STUDYFLOW_IDENTIDAD", "local") == "local":
+        texto = (request.headers.get("X-Usuario-Id") or "").strip()
+        if not texto:
+            raise HTTPException(status_code=401, detail="usuario no autenticado")
+        return resolver_contexto(session, int(texto), centro_pedido)
+    try:
+        usuario_id = usuario_desde_cookie(session, request)
+        return resolver_contexto(session, usuario_id, centro_pedido)
+    except HTTPException:
+        texto = (request.headers.get("X-Usuario-Id") or "").strip()
+        if not texto:
+            raise
+        try:
+            usuario_id = int(texto)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="X-Usuario-Id inválido") from exc
+        return resolver_contexto(session, usuario_id, centro_pedido)
+
+
+def contexto_escritura_calendar(request: Request, session: Session = Depends(sesion_clinica)) -> ContextoCentro:
+    """Escritura Calendar: usuario_id solo desde cookie de sesión validada por el servidor.
+
+    Si llega X-Usuario-Id distinto al de la sesión, se rechaza (anti-spoofing).
+    """
+    usuario_id = usuario_desde_cookie(session, request)
+    encabezado = (request.headers.get("X-Usuario-Id") or "").strip()
+    if encabezado:
+        try:
+            pretendido = int(encabezado)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="X-Usuario-Id inválido") from exc
+        if pretendido != usuario_id:
+            raise HTTPException(
+                status_code=403,
+                detail="la sesión autenticada no coincide con X-Usuario-Id; la escritura usa solo la sesión del servidor",
+            )
+    centro = request.headers.get("X-Centro-Id")
+    centro_pedido = int(centro) if centro else None
     return resolver_contexto(session, usuario_id, centro_pedido)

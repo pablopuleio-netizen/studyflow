@@ -1,0 +1,16 @@
+{
+  "planilla_id": "",
+  "planilla_id_confirmado": false,
+  "nombre_fallback": "Screening y FCI versiones - FINAL",
+  "filas_introductorias_max": 8,
+  "hojas": {
+    "EASI 0020": {
+      "columna_id": null,
+      "encabezado_id_confirmado": null,
+      "nota": "Pendiente de confirmación de Coordinación: ID de planilla canónica y columna/encabezado de identificador."
+    },
+    "CHAGAS": {
+      "filas_introductorias": true
+    }
+  }
+}

@@ -10,6 +10,7 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - clinical-db:/var/lib/postgresql/data
+      - ./backend/docker/init-alpha-db.sh:/docker-entrypoint-initdb.d/20-init-alpha-db.sh:ro
 
   backend:
     build: ./backend
@@ -19,6 +20,8 @@ services:
       - CALENDAR_TIMEZONE=America/Argentina/Buenos_Aires
       - CLINICAL_DATABASE_URL=postgresql+psycopg://studyflow_app:studyflow@clinical-db:5432/studyflow_clinical
       - CLINICAL_MIGRATION_URL=postgresql+psycopg://studyflow:studyflow@clinical-db:5432/studyflow_clinical
+      - ALPHA_DATABASE_URL=postgresql+psycopg://studyflow_alpha_app:studyflow@clinical-db:5432/studyflow_alpha
+      - ALPHA_MIGRATION_URL=postgresql+psycopg://studyflow:studyflow@clinical-db:5432/studyflow_alpha
       - STUDYFLOW_IDENTIDAD=sesion
       - STUDYFLOW_CENTRO_REGISTRO=82687
     ports:
@@ -37,6 +40,9 @@ services:
     environment:
       - VITE_API_URL=
       - VITE_IDENTIDAD=sesion
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
     depends_on:
       - backend
 

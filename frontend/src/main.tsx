@@ -179,7 +179,11 @@ function Puerta() {
         if (cancelado) return
         const ok = Boolean(datos.autenticado)
         setLista(ok)
-        if (ok && (ruta === '/login' || ruta === '/register')) window.location.replace('/')
+        if (ok && (ruta === '/login' || ruta === '/register')) {
+          // App abre Mi cuenta si falta vincular Google (requiere_mi_cuenta_google).
+          window.location.replace('/')
+          return
+        }
         if (!ok && ruta === '/') ir('/login')
       })
       .catch(() => {

@@ -5,10 +5,17 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .calendar.google_client import NOT_CONNECTED, CalendarNotConnected, default_client
+from .alpha_raw.api import router as alpha_raw_router
+from .clinical.atencion_api import router as clinical_atencion_router
 from .clinical.auditoria_api import router as clinical_auditoria_router
+from .clinical.auditoria_clinica_api import router as clinical_auditoria_clinica_router
+from .clinical.calendar_write_api import router as clinical_calendar_write_router
 from .clinical.caratula_api import router as clinical_caratula_router
+from .cuenta_google.api import router as cuenta_google_router
 from .clinical.ejecucion_api import router as clinical_ejecucion_router
+from .clinical.estadisticas_api import router as clinical_estadisticas_router
 from .clinical.historico_api import router as clinical_historico_router
+from .clinical.sincronizacion_api import router as clinical_sincronizacion_router
 from .clinical.laboratorio_api import router as clinical_laboratorio_router
 from .clinical.llegada_api import router as clinical_llegada_router
 from .clinical.sesion_api import router as sesion_router
@@ -21,14 +28,21 @@ app = FastAPI(title="CEMEDIC StudyFlow API", version="0.1.0")
 
 origins = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
 app.include_router(sesion_router)
+app.include_router(alpha_raw_router)
 app.include_router(clinical_status_router)
 app.include_router(clinical_matrices_router)
 app.include_router(clinical_ejecucion_router)
 app.include_router(clinical_historico_router)
+app.include_router(clinical_estadisticas_router)
+app.include_router(clinical_sincronizacion_router)
 app.include_router(clinical_laboratorio_router)
 app.include_router(clinical_llegada_router)
+app.include_router(clinical_atencion_router)
 app.include_router(clinical_auditoria_router)
+app.include_router(clinical_auditoria_clinica_router)
 app.include_router(clinical_caratula_router)
+app.include_router(clinical_calendar_write_router)
+app.include_router(cuenta_google_router)
 app.include_router(drive_router)
 app.add_middleware(
     CORSMiddleware,
@@ -44,15 +58,43 @@ def health():
     return {"status": "ok"}
 
 
+def _aplicar_jornadas_agenda(day: date, visits: list[Visit]) -> None:
+    """Conserva vínculo e ID de extensión al releer o sincronizar Calendar."""
+    try:
+        from sqlalchemy import select
+
+        from .clinical.database import SessionLocal, fijar_centro
+        from .clinical.jornada import aplicar_vinculos_a_visitas
+        from .clinical.models import Centro
+
+        session = SessionLocal()
+        try:
+            centro = session.scalar(select(Centro).where(Centro.codigo == "82687"))
+            if centro is None:
+                return
+            fijar_centro(session, centro.id)
+            aplicar_vinculos_a_visitas(session, centro.id, day.isoformat(), visits)
+            session.commit()
+        finally:
+            session.close()
+    except Exception:
+        return
+
+
 @app.get("/api/agenda", response_model=DayAgenda)
 def agenda(day: date = date(2026, 11, 18)):
-    from .calendar.agenda_store import load_agenda
+    from .calendar.agenda_store import load_agenda, save_agenda
     from .calendar.google_client import sync_interval_minutes
 
     stored = load_agenda(default_client().audit_dir, day)
     if stored is None:
         return DayAgenda(date=day, visits=[], sync_interval_minutes=sync_interval_minutes())
+    _aplicar_jornadas_agenda(day, stored.visits)
     stored.sync_interval_minutes = sync_interval_minutes()
+    try:
+        save_agenda(default_client().audit_dir, stored)
+    except Exception:
+        pass
     return stored
 
 
@@ -107,6 +149,7 @@ def calendar_sync(day: date):
     screening = leer()
     if screening.get("aviso"):
         avisos.append(screening["aviso"])
+    _aplicar_jornadas_agenda(day, result.visits)
     for visita in result.visits:
         cruce = cruzar(visita.protocol, visita.participant_id, screening)
         visita.screening_estado = cruce["estado"]

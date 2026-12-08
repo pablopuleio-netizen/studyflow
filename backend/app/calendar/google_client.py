@@ -191,8 +191,17 @@ class GoogleCalendarClient:
         coordination = fresh_coordination or kept_coordination
         self._mark_duplicates(visits)
         self._mark_ambiguous(visits)
-        visits.sort(key=lambda item: (item.physician.casefold(), item.protocol.casefold(), item.participant_id))
-        coordination.sort(key=lambda item: (item.physician.casefold(), item.protocol.casefold(), item.participant_id))
+        visits.sort(
+            key=lambda item: (
+                item.physician.casefold(),
+                item.protocol.casefold(),
+                item.participant_id,
+                item.jornada_id or "",
+                item.jornada_orden,
+                item.visit.casefold(),
+            )
+        )
+        coordination.sort(key=lambda item: (item.physician.casefold(), item.protocol.casefold(), item.participant_id, item.visit.casefold()))
         when = datetime.now(self.zone)
         status = "conservada" if errors else "actualizada"
         agenda = DayAgenda(
@@ -235,8 +244,17 @@ class GoogleCalendarClient:
                     continue
                 visits.append(visit)
                 coordination.append(item)
-        visits.sort(key=lambda item: (item.physician.casefold(), item.protocol.casefold(), item.participant_id))
-        coordination.sort(key=lambda item: (item.physician.casefold(), item.protocol.casefold(), item.participant_id))
+        visits.sort(
+            key=lambda item: (
+                item.physician.casefold(),
+                item.protocol.casefold(),
+                item.participant_id,
+                item.jornada_id or "",
+                item.jornada_orden,
+                item.visit.casefold(),
+            )
+        )
+        coordination.sort(key=lambda item: (item.physician.casefold(), item.protocol.casefold(), item.participant_id, item.visit.casefold()))
         return SyncResult(True, None, day, visits, coordination)
 
     def _events_for_calendar(self, service, calendar_id: str, day: date) -> list[RawCalendarEvent]:
@@ -310,8 +328,25 @@ class GoogleCalendarClient:
         object.__setattr__(cleaned, "_phones_removed", summary_hit or description_hit)
         return cleaned
 
-    def _to_visit(self, event: RawCalendarEvent, visita: str | None = None, sufijo: str = "") -> Visit:
-        normalized = normalize_event(event, visita)
+    def _to_visit(
+        self,
+        event: RawCalendarEvent,
+        visita: str | None = None,
+        sufijo: str = "",
+        *,
+        motivo: str | None = None,
+        jornada_id: str = "",
+        jornada_orden: int = 0,
+        referencia: str | None = None,
+    ) -> Visit:
+        normalized = normalize_event(
+            event,
+            visita,
+            motivo=motivo,
+            jornada_id=jornada_id,
+            jornada_orden=jornada_orden,
+            referencia=referencia,
+        )
         alerts = [Alert(level="critical" if "prioritaria" in message or message.startswith("Calendar menciona REMIS") or message.startswith("Calendar menciona RECONSENTIR") else "warning", message=message) for message in normalized.alertas]
         if getattr(event, "_phones_removed", False):
             alerts.append(Alert(level="warning", message="Se eliminó un teléfono del contenido de Calendar."))
@@ -340,6 +375,10 @@ class GoogleCalendarClient:
             printable=False,
             operational_type=normalized.tipo_operativo,
             calendar_indications=calendar_indications(event.summary, event.description),
+            visit_motivo=normalized.motivo_cita,
+            calendar_reference=normalized.referencia_calendario,
+            jornada_id=normalized.jornada_id,
+            jornada_orden=normalized.jornada_orden,
         )
 
     def _calendar_name(self, service, calendar_id: str) -> str:
@@ -350,7 +389,29 @@ class GoogleCalendarClient:
         return str(payload.get("summary") or calendar_id)
 
     def _pairs(self, event: RawCalendarEvent) -> list[tuple[Visit, CoordinationItem]]:
-        from .normalizer import planificar_visitas
+        from .normalizer import planificar_jornada_maritime2, planificar_visitas
+
+        jornada = planificar_jornada_maritime2(event.summary, event.description, event.calendar_name)
+        if jornada:
+            base = f"{event.calendar_id}|{event.event_id}"
+            pares = []
+            for item in jornada:
+                visit, coord = self._pair(
+                    event,
+                    item["visita"],
+                    item["sufijo"],
+                    motivo=item.get("motivo") or "",
+                    jornada_id=base,
+                    jornada_orden=int(item.get("orden") or 0),
+                    referencia=item.get("referencia") or base,
+                )
+                # ID del estudio principal queda en el cierre; extensión arranca pendiente.
+                if int(item.get("orden") or 0) == 1 or "extensi" in (item.get("visita") or "").casefold():
+                    visit.participant_id = ""
+                    visit.identifier_status = "pendiente_extension"
+                    coord.participant_id = ""
+                pares.append((visit, coord))
+            return pares
 
         etiquetas, nota = planificar_visitas(event.summary, event.description)
         if len(etiquetas) <= 1:
@@ -360,9 +421,27 @@ class GoogleCalendarClient:
             return [(visit, item)]
         return [self._pair(event, etiqueta, "" if orden == 0 else f"#{etiqueta}") for orden, etiqueta in enumerate(etiquetas)]
 
-    def _pair(self, event: RawCalendarEvent, visita: str | None = None, sufijo: str = "") -> tuple[Visit, CoordinationItem]:
+    def _pair(
+        self,
+        event: RawCalendarEvent,
+        visita: str | None = None,
+        sufijo: str = "",
+        *,
+        motivo: str | None = None,
+        jornada_id: str = "",
+        jornada_orden: int = 0,
+        referencia: str | None = None,
+    ) -> tuple[Visit, CoordinationItem]:
         logistics = getattr(event, "_logistics", None) or extract_logistics(event.summary, event.description)
-        visit = self._to_visit(event, visita, sufijo)
+        visit = self._to_visit(
+            event,
+            visita,
+            sufijo,
+            motivo=motivo,
+            jornada_id=jornada_id,
+            jornada_orden=jornada_orden,
+            referencia=referencia,
+        )
         item = CoordinationItem(
             participant_id=visit.participant_id,
             participant_name=visit.participant_name,

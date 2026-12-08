@@ -7,6 +7,7 @@ from .contexto import ContextoCentro, contexto_centro, sesion_clinica
 from .database import fijar_centro
 from datetime import datetime, timezone
 
+from .jornada import completar_id_extension, confirmar_jornada, jornadas_del_dia
 from .models import Campo, CaratulaConfig, CaratulaEmitida, CaratulaProcedimiento, Formulario, MatrizVersion, PruebaDocumentacion, Usuario, ValidacionObservacion
 
 router = APIRouter(prefix="/api/clinical/caratulas", tags=["caratulas"])
@@ -38,6 +39,54 @@ def versiones(session: Session = Depends(sesion_clinica), ctx: ContextoCentro = 
 def leer_asignaciones(fecha: str, session: Session = Depends(sesion_clinica), ctx: ContextoCentro = Depends(contexto_centro)):
     _exigir(session, ctx)
     return asignaciones_cita(session, ctx.centro_id, fecha)
+
+
+@router.get("/jornadas")
+def leer_jornadas(fecha: str, session: Session = Depends(sesion_clinica), ctx: ContextoCentro = Depends(contexto_centro)):
+    _exigir(session, ctx)
+    return jornadas_del_dia(session, ctx.centro_id, fecha)
+
+
+@router.post("/jornadas/confirmar")
+def confirmar_jornada_api(payload: dict, session: Session = Depends(sesion_clinica), ctx: ContextoCentro = Depends(contexto_centro)):
+    """Confirma que cierre W72 e inicio Extensión V1 son la misma jornada."""
+    _exigir(session, ctx)
+    try:
+        resultado = confirmar_jornada(
+            session,
+            ctx.centro_id,
+            ctx.usuario_id,
+            str(payload.get("jornada_id") or ""),
+            str(payload.get("fecha") or ""),
+            str(payload.get("cita_cierre_id") or ""),
+            str(payload.get("cita_inicio_id") or ""),
+            str(payload.get("participante_cierre") or ""),
+            str(payload.get("participante_extension") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    session.commit()
+    fijar_centro(session, ctx.centro_id)
+    return resultado
+
+
+@router.post("/jornadas/id-extension")
+def completar_extension_api(payload: dict, session: Session = Depends(sesion_clinica), ctx: ContextoCentro = Depends(contexto_centro)):
+    """Completa el ID de extensión sin tocar el ID del estudio principal (cierre)."""
+    _exigir(session, ctx)
+    try:
+        resultado = completar_id_extension(
+            session,
+            ctx.centro_id,
+            ctx.usuario_id,
+            str(payload.get("jornada_id") or ""),
+            str(payload.get("participante_extension") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    session.commit()
+    fijar_centro(session, ctx.centro_id)
+    return resultado
 
 
 @router.post("/asignaciones-cita")

@@ -3,7 +3,20 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.StudyFlowCaptura = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  const SECCIONES = ['Datos Antropométricos', 'Signos vitales'];
+  const SECCIONES = [
+    { pista: 'antropometr', etiqueta: 'Datos Antropométricos' },
+    { pista: 'signos vitales', etiqueta: 'Signos vitales' },
+    { pista: 'consentimiento', etiqueta: 'Consentimiento' },
+    { pista: 'eventos adversos', etiqueta: 'Eventos Adversos' },
+  ];
+
+  function plano(texto) {
+    return String(texto || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
 
   function sinEvolucion(captura) {
     const copia = Object.assign({}, captura || {});
@@ -23,9 +36,9 @@
 
   function armarPaquete(datos) {
     const captura = quitarEdicion(datos.captura || {});
-    const presentes = new Set((captura.formularios || []).map(formulario => formulario.nombre));
-    const parcial = SECCIONES.some(nombre => !presentes.has(nombre));
-    return {
+    const nombres = (captura.formularios || []).map(formulario => plano(formulario.nombre));
+    const parcial = SECCIONES.some(seccion => !nombres.some(nombre => nombre.includes(seccion.pista)));
+    const out = {
       protocolo: datos.protocolo,
       participante: datos.participante,
       visita: datos.visita,
@@ -36,6 +49,14 @@
       parcial,
       captura
     };
+    if (datos.protocolo_alpha_id != null && datos.protocolo_alpha_id !== '') {
+      out.protocolo_alpha_id = String(datos.protocolo_alpha_id);
+    }
+    if (datos.protocolo_etiqueta_alpha != null && datos.protocolo_etiqueta_alpha !== '') {
+      out.protocolo_etiqueta_alpha = String(datos.protocolo_etiqueta_alpha);
+    }
+    if (datos.fuente) out.fuente = datos.fuente;
+    return out;
   }
 
   function medicionesDeFormularios(forms) {

@@ -8,7 +8,10 @@ __pycache__/
 .pytest_cache/
 backend/secrets/
 backend/storage/
+backend/backend/
 backups/
 evidencia/
+docs/baseline-captura-centro.json
+docs/screenshots-etapa2/
 *.log
 

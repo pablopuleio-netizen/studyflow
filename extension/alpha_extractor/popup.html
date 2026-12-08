@@ -12,13 +12,17 @@ small{color:#536477}
 </style>
 </head>
 <body>
-<h2>StudyFlow · Alpha <small>v0.9.0</small></h2>
+<h2>StudyFlow · Alpha <small id="ext-version"></small></h2>
 <small>Usa la sesión ya abierta. No guarda el token ni modifica Alpha.</small>
 <label><input id="confirmar" type="checkbox"> Confirmo la sincronización de este centro</label>
 <label>StudyFlow<input id="destino" value="http://localhost:8000"></label>
 <label>Usuario StudyFlow<input id="usuario" value="1"></label>
-<label>Participante<input id="participante" placeholder="Vacío: todos los del listado"></label>
+<label>Participante<input id="participante" placeholder="Vacío: todos del listado"></label>
+<button id="estructura-todos">Exportar todos los protocolos</button>
+<button id="estructura">Exportar estructura del protocolo</button>
 <button id="cola">Encolar visitas del participante</button>
+<button id="inventario">Inventario autorizado (sin importar valores)</button>
+<button id="sync-jobs">Procesar sincronizaciones pendientes</button>
 <button id="simular" disabled>Simular</button>
 <button id="sincronizar" disabled>Sincronizar</button>
 <button id="single">Capturar formulario abierto</button>

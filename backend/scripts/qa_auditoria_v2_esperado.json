@@ -1,0 +1,865 @@
+{
+  "seed": 20261208,
+  "protocolo": "QA-AUDIT-V2",
+  "fuente": "test",
+  "generado_en": "2026-12-08T06:27:09.287900+00:00",
+  "casos": [
+    {
+      "caso_id": "FONDO-000",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-000",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-001",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-001",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-002",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-002",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-003",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-003",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-004",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-004",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-005",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-005",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-006",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-006",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-007",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-007",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-008",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-008",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-009",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-009",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-010",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-010",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-011",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-011",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-012",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-012",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-013",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-013",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-014",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-014",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-015",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-015",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-016",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-016",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-017",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-017",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-018",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-018",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-019",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-019",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-020",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-020",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-021",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-021",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-022",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-022",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-023",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-023",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-024",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-024",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-025",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-025",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-026",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-026",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-027",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-027",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-028",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-028",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-029",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-029",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-030",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-030",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-031",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-031",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-032",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-032",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-033",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-033",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-034",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-034",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-035",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-035",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-036",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-036",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-037",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-037",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-038",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-038",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-039",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-039",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-040",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-040",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-041",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-041",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-042",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-042",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-043",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-043",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-044",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-044",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-045",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-045",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-046",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-046",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-047",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-047",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-048",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-048",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-049",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-049",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-050",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-050",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-051",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-051",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-052",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-052",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-053",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-053",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-054",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-054",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-055",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-055",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-056",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-056",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-057",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-057",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-058",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-058",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-059",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-059",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-060",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-060",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-061",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-061",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-062",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-062",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-063",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-063",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-064",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-064",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-065",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-065",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-066",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-066",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-067",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-067",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-068",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-068",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-069",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-069",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-070",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-070",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-071",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-071",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-072",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-072",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-073",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-073",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-074",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-074",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-075",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-075",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-076",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-076",
+      "visita": null,
+      "nota": "Trayectoria estable: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-077",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-077",
+      "visita": null,
+      "nota": "Trayectoria aumento_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-078",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-078",
+      "visita": null,
+      "nota": "Trayectoria descenso_gradual: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "FONDO-079",
+      "regla": "fondo",
+      "polaridad": "fondo",
+      "participante": "SYN-V2-OK-079",
+      "visita": null,
+      "nota": "Trayectoria oscilante: cohorte limpia para volumen/realismo."
+    },
+    {
+      "caso_id": "POS-PESO",
+      "regla": "clin.peso_delta",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-PESO",
+      "visita": "V4",
+      "nota": "Salto de peso >5 kg / >5%."
+    },
+    {
+      "caso_id": "NEG-PESO",
+      "regla": "clin.peso_delta",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-PESO",
+      "visita": null,
+      "nota": "Evolución gradual < umbral."
+    },
+    {
+      "caso_id": "POS-TALLA",
+      "regla": "clin.talla_delta",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-TALLA",
+      "visita": "V3",
+      "nota": "Talla cae >2 cm (transcripción)."
+    },
+    {
+      "caso_id": "NEG-TALLA",
+      "regla": "clin.talla_delta",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-TALLA",
+      "visita": null,
+      "nota": "Talla estable."
+    },
+    {
+      "caso_id": "POS-CINTURA",
+      "regla": "clin.cintura_delta",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-CINTURA",
+      "visita": "V5",
+      "nota": "Δ cintura ≥8 cm."
+    },
+    {
+      "caso_id": "NEG-CINTURA",
+      "regla": "clin.cintura_delta",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-CINTURA",
+      "visita": null,
+      "nota": "Cintura con ruido menor a 8 cm."
+    },
+    {
+      "caso_id": "POS-PAVAR",
+      "regla": "clin.pa_variacion",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-PAVAR",
+      "visita": "V4",
+      "nota": "Δ PAS ≥30 mmHg."
+    },
+    {
+      "caso_id": "NEG-PAVAR",
+      "regla": "clin.pa_variacion",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-PAVAR",
+      "visita": null,
+      "nota": "Variación fisiológica de PA."
+    },
+    {
+      "caso_id": "POS-PAINC",
+      "regla": "clin.pa_incompatible",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-PAINC",
+      "visita": "V3",
+      "nota": "PAS ≤ PAD (transcripción)."
+    },
+    {
+      "caso_id": "NEG-PAINC",
+      "regla": "clin.pa_incompatible",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-PAINC",
+      "visita": null,
+      "nota": "PA compatible."
+    },
+    {
+      "caso_id": "POS-FC",
+      "regla": "clin.fc_inusual",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-FC",
+      "visita": "V5",
+      "nota": "FC >130."
+    },
+    {
+      "caso_id": "NEG-FC",
+      "regla": "clin.fc_inusual",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-FC",
+      "visita": null,
+      "nota": "FC en rango."
+    },
+    {
+      "caso_id": "POS-UNIDAD",
+      "regla": "clin.unidad_inconsistente",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-UNIDAD",
+      "visita": "V2",
+      "nota": "Unidad lb en peso."
+    },
+    {
+      "caso_id": "NEG-UNIDAD",
+      "regla": "clin.unidad_inconsistente",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-UNIDAD",
+      "visita": null,
+      "nota": "Unidades canónicas OK."
+    },
+    {
+      "caso_id": "POS-DUP",
+      "regla": "clin.medicion_duplicada",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-DUP",
+      "visita": "V3",
+      "nota": "Dos pesos vigentes distintos."
+    },
+    {
+      "caso_id": "NEG-DUP",
+      "regla": "clin.medicion_duplicada",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-DUP",
+      "visita": null,
+      "nota": "Sin duplicados conflictivos."
+    },
+    {
+      "caso_id": "POS-REP",
+      "regla": "clin.repeticion_multiparametro",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-REP",
+      "visita": "V3",
+      "nota": "Copia exacta multiparamétrica intencional."
+    },
+    {
+      "caso_id": "NEG-REP",
+      "regla": "clin.repeticion_multiparametro",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-REP",
+      "visita": null,
+      "nota": "Sin repetición ≥4 parámetros."
+    },
+    {
+      "caso_id": "POS-DISC",
+      "regla": "clin.discrepancia_fuentes",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-DISC",
+      "visita": "V2",
+      "nota": "Fixture fuente_comparable demo≠test."
+    },
+    {
+      "caso_id": "NEG-DISC",
+      "regla": "clin.discrepancia_fuentes",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-DISC",
+      "visita": null,
+      "nota": "Sin fixture multi-fuente."
+    },
+    {
+      "caso_id": "POS-HORA",
+      "regla": "clin.horario_inconsistente",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-HORA",
+      "visita": "V3",
+      "nota": "Vitales antes de FCI."
+    },
+    {
+      "caso_id": "NEG-HORA",
+      "regla": "clin.horario_inconsistente",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-HORA",
+      "visita": null,
+      "nota": "FCI antes o sin conflicto."
+    },
+    {
+      "caso_id": "POS-HIST",
+      "regla": "clin.cambio_historico",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-HIST",
+      "visita": "V3",
+      "nota": "Corrección histórica de peso ≥5 kg."
+    },
+    {
+      "caso_id": "NEG-HIST",
+      "regla": "clin.cambio_historico",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-HIST",
+      "visita": null,
+      "nota": "Edición leve < umbral."
+    },
+    {
+      "caso_id": "POS-FALT",
+      "regla": "clin.dato_faltante_esperado",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-FALT",
+      "visita": "V4",
+      "nota": "Expectativa cintura sin valor."
+    },
+    {
+      "caso_id": "NEG-FALT",
+      "regla": "clin.dato_faltante_esperado",
+      "polaridad": "negativo",
+      "participante": "SYN-V2-NEG-FALT",
+      "visita": null,
+      "nota": "Expectativa cumplida (cintura presente)."
+    },
+    {
+      "caso_id": "POS-LLAMATIVO-PESO",
+      "regla": "clin.peso_delta",
+      "polaridad": "positivo",
+      "participante": "SYN-V2-POS-LLAMATIVO",
+      "visita": "V5",
+      "nota": "Cambio llamativo posible (p.ej. edema/descompensación) — debe detectar."
+    }
+  ],
+  "nota": "Comparar solo hallazgos del protocolo QA-AUDIT-V2. No modifica reglas ni umbrales."
+}

@@ -31,6 +31,10 @@ export type Visit = {
   printable?: boolean
   operational_type?: string
   calendar_indications?: string[]
+  visit_motivo?: string
+  calendar_reference?: string
+  jornada_id?: string
+  jornada_orden?: number
   screening_estado?: string
   screening_detalle?: string
   screening_nacimiento?: string

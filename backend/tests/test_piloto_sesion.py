@@ -39,17 +39,22 @@ def test_cuentas_separadas_y_el_encabezado_no_cambia_la_sesion(monkeypatch):
         entrar(session, "sc", "clave-sc", respuesta_sc, "coordinador")
         cookie_sc = respuesta_sc.headers["set-cookie"].split(";", 1)[0]
         assert usuario_de_sesion(session, _pedido(cookie_sc, str(medico.id)))[0] == sc.id
+        from app.clinical.sesion_piloto import roles_activos_sesion
+        assert roles_activos_sesion(session, _pedido(cookie_sc, str(sc.id))) == ["coordinador"]
         assert puede_marcar({"coordinador"}, "iwrs") is True
         assert puede_marcar({"coordinador"}, "dispensada") is False
         assert puede_marcar({"coordinador"}, "laboratorio") is True
-        assert puede_marcar({"subinvestigador"}, "ecg") is False
+        assert puede_marcar({"subinvestigador"}, "ecg") is True
         assert puede_marcar({"laboratorio"}, "ecg") is True
+        assert puede_marcar({"recepcion"}, "llegada") is True
+        assert puede_marcar({"recepcion"}, "iwrs") is False
         sc_id, medico_id = sc.id, medico.id
         iwrs = registrar_paso(session, 1, date(2099, 1, 1), "f-2", "iwrs", "PEREZ ANA", "FICTICIO · V2", sc_id)
         respuesta_medico = Response()
         entrar(session, "medico", "clave-medico", respuesta_medico, "subinvestigador")
         cookie_medico = respuesta_medico.headers["set-cookie"].split(";", 1)[0]
         assert usuario_de_sesion(session, _pedido(cookie_medico, str(sc.id)))[0] == medico.id
+        assert roles_activos_sesion(session, _pedido(cookie_medico, str(medico.id))) == ["subinvestigador"]
         dispensada = registrar_paso(session, 1, date(2099, 1, 1), "f-9", "dispensada", "PEREZ ANA", "V9", medico_id)
         session.commit()
     assert iwrs["usuario_id"] == sc_id
@@ -86,7 +91,10 @@ def test_registro_queda_pendiente_hasta_aprobacion(monkeypatch):
         session.add(Asignacion(usuario_id=admin.id, rol_id=admin_rol.id, centro_id=1, desde=ahora, creado_en=ahora))
         session.flush()
 
-        assert {item["codigo"] for item in listar_roles(session)} >= {"laboratorio", "coordinador"}
+        if session.scalar(select(Rol).where(Rol.codigo == "recepcion")) is None:
+            session.add(Rol(codigo="recepcion", nombre="Recepción"))
+            session.flush()
+        assert {item["codigo"] for item in listar_roles(session)} >= {"laboratorio", "coordinador", "recepcion"}
         assert "monitor" not in {item["codigo"] for item in listar_roles(session)}
         assert "data_manager" not in {item["codigo"] for item in listar_roles(session)}
 

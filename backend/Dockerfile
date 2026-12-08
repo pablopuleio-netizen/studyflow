@@ -6,5 +6,8 @@ COPY app ./app
 COPY config ./config
 COPY alembic.ini .
 COPY alembic ./alembic
+COPY alembic_alpha.ini .
+COPY alembic_alpha ./alembic_alpha
+COPY docker ./docker
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 

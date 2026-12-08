@@ -207,73 +207,158 @@ function codigoEnObjeto(dato) {
   return ''
 }
 
-async function codigoDeProtocolo(protocolo, headers) {
-  const rutas = [`/api/v1/protocols/${protocolo}`, `/api/v1/protocol/${protocolo}`]
+function _parecePatrocinador(texto) {
+  const t = String(texto || '').trim()
+  if (!t) return true
+  // Nombres largos con espacios / Inc. / Ltd. no son códigos de estudio.
+  if (/\b(inc\.?|ltd\.?|llc|corp\.?|gmbh|s\.?a\.?)\b/i.test(t)) return true
+  if (t.split(/\s+/).length >= 2 && !/[0-9]/.test(t) && t.length > 18) return true
+  return false
+}
+
+async function identidadProtocoloAlpha(protocoloId, headers) {
+  const alphaId = String(protocoloId || '').trim()
+  let etiqueta = ''
+  const rutas = [`/api/v1/protocols/${alphaId}`, `/api/v1/protocol/${alphaId}`]
   for (const ruta of rutas) {
     const respuesta = await fetch(ruta, { headers })
     if (!respuesta.ok) continue
     let data = await respuesta.json()
     if (typeof data === 'string') { try { data = JSON.parse(data) } catch (error) { data = null } }
-    const codigo = codigoEnObjeto(data)
-    if (codigo) return codigo
+    etiqueta = codigoEnObjeto(data) || ''
+    break
   }
-  const visible = codigoEnPantalla()
-  if (visible) return visible
-  if (String(protocolo) === '28') return 'J2A-MC-GZVA'
-  return ''
+  if (!etiqueta) etiqueta = codigoEnPantalla() || ''
+  // Código estable = Alpha ID. La etiqueta (Amgen Inc., etc.) queda como metadata.
+  // Excepción conocida vinculada en StudyFlow:
+  const conocidos = { '28': 'J2A-MC-GZVA' }
+  const codigo = conocidos[alphaId] || alphaId
+  return {
+    protocolo_alpha_id: alphaId,
+    protocolo: codigo,
+    protocolo_etiqueta_alpha: etiqueta || ('Alpha ' + alphaId),
+    patrocinador: _parecePatrocinador(etiqueta) ? etiqueta : null,
+  }
 }
 
-async function lecturasDelParticipante(protocolo, participante) {
-  const token = (() => {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (!key || !key.includes('user:')) continue
-      try {
-        const objeto = JSON.parse(localStorage.getItem(key))
-        if (objeto && objeto.access_token) return objeto.access_token
-      } catch (error) {}
-    }
-    return null
-  })()
-  if (!token) return { error: 'sesion_vencida' }
+async function codigoDeProtocolo(protocolo, headers) {
+  const id = await identidadProtocoloAlpha(protocolo, headers)
+  return id.protocolo || String(protocolo || '')
+}
+
+function _tokenAlpha() {
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (!key || !key.includes('user:')) continue
+    try {
+      const objeto = JSON.parse(localStorage.getItem(key))
+      if (objeto && objeto.access_token) return objeto.access_token
+    } catch (error) {}
+  }
+  return null
+}
+
+function _capturaLocalDeForms(formsLista) {
+  const armado = globalThis.StudyFlowCaptura
+    ? StudyFlowCaptura.medicionesDeFormularios(formsLista || [])
+    : { formularios: [] }
+  const forms = armado.formularios || []
+  if (!forms.length) return { captura_local: 'sin_forms', captura: armado }
+  const hayValor = forms.some(f => (f.campos || []).some(c => c && c.valor != null && String(c.valor).trim() !== '')
+    || (f.tomas || []).some(t => t && (t.sistolica || t.diastolica || t.fc || t.hora)))
+  if (!hayValor) return { captura_local: 'vacia', captura: armado }
+  const titulos = forms.map(f => String(f.nombre || '').toLowerCase()).join(' ')
+  const parcial = !(titulos.includes('antropometr') && titulos.includes('signos'))
+  return { captura_local: parcial ? 'parcial' : 'con_valores', captura: armado }
+}
+
+async function inventarioProtocolo(protocolo, participante, opciones) {
+  const opts = opciones || {}
+  const conForms = opts.con_forms !== false
+  const token = _tokenAlpha()
+  if (!token) return { error: 'sesion_perdida' }
   const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' }
-  const codigoProtocolo = await codigoDeProtocolo(protocolo, headers)
+  const identidad = await identidadProtocoloAlpha(protocolo, headers)
+  const codigoProtocolo = identidad.protocolo || String(protocolo || '')
   const visitas = []
   let pagina = 1
+  let paginas = 0
+  let filasLeidas = 0
+  let corte = 'cap'
+  let totalAlpha = null
+  const pageSize = 5
   while (pagina < 50) {
-    const respuesta = await fetch(`/api/v1/visitTracking/${protocolo}/visitTracking?pageIndex=${pagina}&pageSize=5&sortField=numberinprotocol`, { headers })
-    if (respuesta.status === 401 || respuesta.status === 403) return { error: 'sesion_vencida', visitas }
-    if (!respuesta.ok) return { error: 'lectura_' + respuesta.status, visitas }
+    const respuesta = await fetch(`/api/v1/visitTracking/${protocolo}/visitTracking?pageIndex=${pagina}&pageSize=${pageSize}&sortField=numberinprotocol`, { headers })
+    if (respuesta.status === 401 || respuesta.status === 403) return { error: 'sesion_perdida', paginas, visitas }
+    if (respuesta.status === 429) return { error: '429', paginas, visitas, backoff_seg: 30 }
+    if (!respuesta.ok) return { error: 'lectura_' + respuesta.status, paginas, visitas }
     let data = await respuesta.json()
     if (typeof data === 'string') data = JSON.parse(data)
-    const filas = (data.patients && data.patients.data) || []
+    const patients = data.patients || {}
+    const filas = patients.data || []
+    if (totalAlpha == null && (patients.totalCount != null || patients.total != null)) {
+      totalAlpha = Number(patients.totalCount != null ? patients.totalCount : patients.total)
+    }
+    paginas += 1
+    filasLeidas += filas.length
     for (const fila of filas) {
       if (!fila.numberInProtocol) continue
       if (participante && String(fila.numberInProtocol) !== String(participante)) continue
       for (const visita of fila.visits || []) {
-        if (!visita.crossVersionId) continue
-        const formsRes = await fetch(`/api/v1/visitTracking/${protocolo}/visitTracking/${visita.crossVersionId}/patient/${encodeURIComponent(fila.numberInProtocol)}/forms`, { headers })
-        if (formsRes.status === 401 || formsRes.status === 403) return { error: 'sesion_vencida', visitas }
-        let forms = formsRes.ok ? await formsRes.json() : { forms: [] }
-        if (typeof forms === 'string') forms = JSON.parse(forms)
-        const armado = globalThis.StudyFlowCaptura
-          ? StudyFlowCaptura.medicionesDeFormularios(forms.forms || [])
-          : { formularios: [] }
+        if (!visita.crossVersionId && !visita.id) continue
+        let captura_local = 'desconocido'
+        let captura = null
+        const estado_alpha = visita.status || visita.state || visita.visitStatus || null
+        if (conForms && visita.crossVersionId) {
+          const formsRes = await fetch(`/api/v1/visitTracking/${protocolo}/visitTracking/${visita.crossVersionId}/patient/${encodeURIComponent(fila.numberInProtocol)}/forms`, { headers })
+          if (formsRes.status === 401 || formsRes.status === 403) return { error: 'sesion_perdida', paginas, visitas }
+          if (formsRes.status === 429) return { error: '429', paginas, visitas, backoff_seg: 30 }
+          let forms = formsRes.ok ? await formsRes.json() : { forms: [] }
+          if (typeof forms === 'string') forms = JSON.parse(forms)
+          const local = _capturaLocalDeForms(forms.forms || [])
+          captura_local = local.captura_local
+          captura = local.captura
+        }
         visitas.push({
           numberInProtocol: String(fila.numberInProtocol),
           visita_id: visita.id,
-          visita: visita.alias || visita.title || String(visita.id),
+          visita: visita.alias || visita.title || String(visita.id || visita.crossVersionId),
           crossVersionId: visita.crossVersionId,
           fecha: typeof visita.date === 'string' ? visita.date.slice(0, 10) : null,
           modificado: visita.modified || visita.updated || null,
-          captura: armado,
+          estado_alpha,
+          captura_local,
+          captura,
         })
       }
     }
-    if (filas.length < 5) break
+    if (filas.length < pageSize) {
+      corte = 'short_page'
+      break
+    }
     pagina += 1
   }
-  return { visitas, protocolo: codigoProtocolo }
+  const denominador_confiable = corte === 'short_page' && (totalAlpha == null || filasLeidas === totalAlpha)
+  return {
+    visitas,
+    protocolo: codigoProtocolo,
+    protocolo_alpha_id: String(identidad.protocolo_alpha_id || protocolo),
+    protocolo_etiqueta_alpha: identidad.protocolo_etiqueta_alpha || null,
+    paginacion: {
+      page_size: pageSize,
+      paginas_leidas: paginas,
+      filas_leidas: filasLeidas,
+      total_alpha: totalAlpha,
+      corte,
+      denominador_confiable,
+    },
+  }
+}
+
+async function lecturasDelParticipante(protocolo, participante) {
+  const inv = await inventarioProtocolo(protocolo, participante, { con_forms: true })
+  if (inv.error) return inv
+  return { visitas: inv.visitas, protocolo: inv.protocolo, paginacion: inv.paginacion }
 }
 
 async function monitorear(protocolo) {
