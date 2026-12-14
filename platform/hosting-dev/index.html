@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyFlow DEV · Hosting</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; max-width: 720px; }
+    section { border-top: 1px solid #ccc; margin-top: 16px; padding-top: 12px; }
+    button { margin: 4px 6px 4px 0; }
+    pre { white-space: pre-wrap; background: #f4f4f4; padding: 12px; }
+    .aviso { color: #5a6d82; }
+    .error { color: #8a1f1f; }
+  </style>
+</head>
+<body>
+  <h1>StudyFlow DEV</h1>
+  <p class="aviso">Panel cloud multicentro. Login con Firebase Auth. API vía rewrite <code>/api</code> → <code>southamerica-east1</code>. No es el panel del emulador ni CEMEDIC.</p>
+  <form id="ingreso">
+    <input id="correo" type="email" required>
+    <input id="clave" type="password" required autocomplete="current-password">
+    <button type="submit">Entrar</button>
+  </form>
+  <p id="sesion"></p>
+  <label>Centro <select id="centro"><option value="demo-hosting">demo-hosting</option></select></label>
+  <label>Fecha <input id="fecha" value="2099-01-01"></label>
+  <p id="estado"></p>
+  <section>
+    <h2>Agenda</h2>
+    <button type="button" data-op="agenda.sincronizar">Sincronizar</button>
+    <button type="button" data-op="agenda.listar">Listar</button>
+  </section>
+  <pre id="salida"></pre>
+  <script type="module">
+    import { demo, firebaseWeb } from "/config.js"
+
+    const salida = document.querySelector("#salida")
+    const estado = document.querySelector("#estado")
+    const sesion = document.querySelector("#sesion")
+    const api = "/api"
+    let token = ""
+    let autorizado = false
+
+    document.querySelector("#correo").value = demo.email
+    document.querySelector("#fecha").value = demo.fecha
+
+    function centro() { return document.querySelector("#centro").value }
+    function fecha() { return document.querySelector("#fecha").value }
+
+    function textoAgenda(cuerpo) {
+      if (!cuerpo?.permitido) return cuerpo?.motivo || "No autorizado"
+      if (!cuerpo.citas?.length) return cuerpo.motivo || "Sin citas"
+      return cuerpo.citas
+        .filter(cita => String(cita.participanteId || "").trim())
+        .map(cita => `${cita.participanteId} · ${cita.protocolo || ""} · ${cita.visita || ""} · ${cita.medico || "Médico sin definir"} · ${cita.hora || "sin hora"}`)
+        .join("\n")
+    }
+
+    async function llamar(operacion) {
+      estado.textContent = "Cargando…"
+      salida.textContent = ""
+      if (!token) { estado.textContent = ""; salida.textContent = "Falta entrar."; return }
+      if (!autorizado) { estado.textContent = "No autorizado"; salida.textContent = `Sin autorización para operar en ${centro()}.`; return }
+      const respuesta = await fetch(api, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ operacion, centroId: centro(), fecha: fecha() }),
+      })
+      const cuerpo = await respuesta.json()
+      estado.textContent = respuesta.ok ? "Listo" : "No autorizado"
+      salida.textContent = textoAgenda(cuerpo)
+      return cuerpo
+    }
+
+    async function validarCentro() {
+      const respuesta = await fetch(api, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ operacion: "permisos.validar", centroId: centro(), permiso: "agenda.ver" }),
+      })
+      const cuerpo = await respuesta.json()
+      autorizado = Boolean(cuerpo.permitido)
+      sesion.textContent = autorizado
+        ? `Autorizado en ${centro()}`
+        : `Sin autorización para operar en ${centro()}.`
+      estado.textContent = autorizado ? "Listo" : "No autorizado"
+      return autorizado
+    }
+
+    document.querySelector("#ingreso").addEventListener("submit", async (evento) => {
+      evento.preventDefault()
+      estado.textContent = "Cargando…"
+      salida.textContent = ""
+      if (!firebaseWeb.apiKey || firebaseWeb.apiKey.startsWith("REEMPLAZAR_")) {
+        estado.textContent = ""
+        salida.textContent = "Falta la API key web en config.js (consola Firebase → Project settings)."
+        return
+      }
+      const ingreso = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseWeb.apiKey)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: document.querySelector("#correo").value,
+            password: document.querySelector("#clave").value,
+            returnSecureToken: true,
+          }),
+        },
+      )
+      const cuerpo = await ingreso.json()
+      if (!ingreso.ok) {
+        estado.textContent = ""
+        salida.textContent = cuerpo.error?.message || "No se pudo entrar."
+        return
+      }
+      token = cuerpo.idToken
+      await validarCentro()
+    })
+
+    document.querySelectorAll("[data-op]").forEach((boton) => {
+      boton.addEventListener("click", () => llamar(boton.dataset.op))
+    })
+  </script>
+</body>
+</html>

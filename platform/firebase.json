@@ -9,6 +9,23 @@
   "functions": {
     "source": "functions"
   },
+  "hosting": {
+    "public": "hosting-dev",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/api",
+        "function": {
+          "functionId": "api",
+          "region": "southamerica-east1"
+        }
+      }
+    ]
+  },
   "emulators": {
     "firestore": { "host": "127.0.0.1", "port": 8080 },
     "auth": { "host": "127.0.0.1", "port": 9099 },

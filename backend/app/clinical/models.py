@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -926,6 +927,61 @@ class HallazgoClinicoEvento(Base):
     ocurrido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     antes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     despues: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class ResultadoLaboratorio(Base):
+    """Determinación de laboratorio vigente (Etapa 4A). Sin inferencias clínicas."""
+
+    __tablename__ = "resultado_laboratorio"
+    __table_args__ = (
+        UniqueConstraint("centro_id", "origen_id", name="uq_resultado_lab_origen"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    protocolo: Mapped[str] = mapped_column(String(80))
+    participante: Mapped[str] = mapped_column(String(64))
+    visita: Mapped[str] = mapped_column(String(40))
+    visita_origen: Mapped[str] = mapped_column(String(64))
+    parametro_original: Mapped[str] = mapped_column(String(120))
+    parametro_codigo: Mapped[str] = mapped_column(String(64))
+    tipo_resultado: Mapped[str] = mapped_column(String(16), default="numerico")
+    valor: Mapped[str] = mapped_column(String(80))
+    valor_numerico: Mapped[float | None] = mapped_column(Float, nullable=True)
+    operador: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    unidad_original: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    unidad_normalizada: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ref_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ref_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ref_texto: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    laboratorio_origen: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    tipo_muestra: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    extraccion_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resultado_en: Mapped[date | None] = mapped_column(Date, nullable=True)
+    anormal_informado: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    cs_ncs: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    es_basal: Mapped[bool] = mapped_column(Boolean, default=False)
+    identidad: Mapped[str] = mapped_column(String(120))
+    origen_id: Mapped[str] = mapped_column(String(200))
+    fuente: Mapped[str] = mapped_column(String(16), default="demo")
+    disponibilidad: Mapped[str] = mapped_column(String(8), default="si")
+    referencia_origen: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    importado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ResultadoLaboratorioRevision(Base):
+    """Snapshot append-only antes de reemplazar un resultado de laboratorio."""
+
+    __tablename__ = "resultado_laboratorio_revision"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    resultado_id: Mapped[int] = mapped_column(ForeignKey("resultado_laboratorio.id", ondelete="CASCADE"))
+    origen_id: Mapped[str] = mapped_column(String(200))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    importado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reemplazado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reemplazado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class MedicionHistorica(Base):

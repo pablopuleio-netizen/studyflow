@@ -17,18 +17,23 @@ def _centro(codigo="C-360"):
 
 
 def _pkg(visita, visita_id, fecha, peso, sistolica, **kw):
+    protocolo = kw.pop("protocolo", "GZVA")
+    participante = kw.pop("participante", "STATS-001")
+    fuente = kw.pop("fuente", "alpha")
     p = _pkg_stats(visita, visita_id, fecha, peso, sistolica, **kw)
-    p["participante"] = kw.pop("participante", p["participante"]) if False else p["participante"]
+    p["protocolo"] = protocolo
+    p["participante"] = participante
+    p["fuente"] = fuente
     return p
 
 
 def test_listado_y_ficha_con_muchas_visitas_y_basal():
     session, centro = _centro("C-360A")
     paquetes = [
-        _pkg_stats("V1", "1", "2026-01-07", "80", "120", basal=True, fci="08:00"),
-        _pkg_stats("V2", "2", "2026-02-07", "81", "118", ea="No"),
-        _pkg_stats("V3", "3", "2026-03-07", "82", "122", ea="Sí"),
-        _pkg_stats("V4", "4", "2026-04-07", "79", "119"),
+        _pkg("V1", "1", "2026-01-07", "80", "120", basal=True, fci="08:00"),
+        _pkg("V2", "2", "2026-02-07", "81", "118", ea="No"),
+        _pkg("V3", "3", "2026-03-07", "82", "122", ea="Sí"),
+        _pkg("V4", "4", "2026-04-07", "79", "119"),
     ]
     # EA capturado vacío → ND (distinto a ausencia de formulario)
     paquetes[3]["captura"]["formularios"].append({
@@ -42,10 +47,12 @@ def test_listado_y_ficha_con_muchas_visitas_y_basal():
         )
     importar_capturas(session, centro, paquetes)
 
-    lista = listado_pacientes(session, centro, protocolo="GZVA")
+    assert listado_pacientes(session, centro, protocolo="GZVA")["total"] == 0
+    lista = listado_pacientes(session, centro, protocolo="GZVA", q="STATS-001")
     assert lista["total"] == 1
     row = lista["pacientes"][0]
     assert row["participante"] == "STATS-001"
+    assert isinstance(row["protocolos"], list) and row["protocolo"] in row["protocolos"]
     assert row["ultimo_peso"] == "79"
     assert row["delta_peso_basal"] == -1.0
     assert row["hallazgos"] >= 0
@@ -65,13 +72,15 @@ def test_listado_y_ficha_con_muchas_visitas_y_basal():
     assert ("ND", "nd") in estados
     assert all(h.get("regla") != "ea_sin_cierre" for h in ficha["hallazgos"])
     assert len(ficha["timeline"]) == 4
+    assert "protocolos_disponibles" in ficha
+    assert ficha["protocolo"] in ficha["protocolos_disponibles"]
 
 
 def test_sin_basal_usa_primer_registro_etiquetado():
     session, centro = _centro("C-360B")
     importar_capturas(session, centro, [
-        _pkg_stats("V1", "1", "2026-01-07", "80", "120"),
-        _pkg_stats("V2", "2", "2026-02-07", "85", "118"),
+        _pkg("V1", "1", "2026-01-07", "80", "120"),
+        _pkg("V2", "2", "2026-02-07", "85", "118"),
     ])
     ficha = paciente_360(session, centro, "STATS-001", "GZVA")
     peso = next(t for t in ficha["tarjetas"] if t["id"] == "peso")
@@ -105,7 +114,7 @@ def test_telefonica_no_parcial_por_falta_antropometria():
 
 def test_multiples_tomas_pa_sin_promedio():
     session, centro = _centro("C-360P")
-    p = _pkg_stats("V1", "1", "2026-01-07", "80", "120", basal=True)
+    p = _pkg("V1", "1", "2026-01-07", "80", "120", basal=True)
     p["captura"]["formularios"][1]["tomas"] = [
         {"numero": 1, "hora": "09:00", "sistolica": "120", "diastolica": "80", "fc": "70", "posicion": "sentado",
          "ids": ["h1", "s1", "d1", "f1"]},

@@ -24,6 +24,13 @@ PARAMETROS_QA_V1 = {
     "clin.horario_inconsistente": {},
     "clin.cambio_historico": {"usar_umbrales_variable": True},
     "clin.dato_faltante_esperado": {},
+    "lab.unidad_incompatible": {},
+    "lab.duplicado": {},
+    "lab.resultado_contradictorio": {},
+    "lab.fecha_inconsistente": {},
+    "lab.rango_incoherente": {},
+    # Umbrales por analito viven en config/laboratorio_analitos.json; por_analito opcional aquí.
+    "lab.cambio_llamativo": {"por_analito": {}},
 }
 
 REGLAS_META = [
@@ -104,6 +111,43 @@ REGLAS_META = [
         "categoria": "completitud",
         "descripcion": "Dato faltante solo con evidencia explícita de expectativa (variable expectativa).",
         "alcance": "visita",
+    },
+    # Etapa 4A — calidad de datos de laboratorio (no criterios clínicos/protocolo).
+    {
+        "codigo": "lab.unidad_incompatible",
+        "categoria": "laboratorio",
+        "descripcion": "Unidad incompatible con el catálogo del analito (sin conversión automática).",
+        "alcance": "determinacion",
+    },
+    {
+        "codigo": "lab.duplicado",
+        "categoria": "laboratorio",
+        "descripcion": "Duplicados de laboratorio no conciliados (misma identidad lógica, orígenes distintos).",
+        "alcance": "determinacion",
+    },
+    {
+        "codigo": "lab.resultado_contradictorio",
+        "categoria": "laboratorio",
+        "descripcion": "Resultados contradictorios para la misma determinación lógica.",
+        "alcance": "determinacion",
+    },
+    {
+        "codigo": "lab.fecha_inconsistente",
+        "categoria": "laboratorio",
+        "descripcion": "Inconsistencias de fechas de extracción/resultado/importación.",
+        "alcance": "determinacion",
+    },
+    {
+        "codigo": "lab.rango_incoherente",
+        "categoria": "laboratorio",
+        "descripcion": "Rango de referencia incoherente (mínimo > máximo). Distinto de valor fuera de rango.",
+        "alcance": "determinacion",
+    },
+    {
+        "codigo": "lab.cambio_llamativo",
+        "categoria": "laboratorio",
+        "descripcion": "Cambio llamativo entre resultados comparables (umbrales orientativos del catálogo de analitos).",
+        "alcance": "serie",
     },
 ]
 

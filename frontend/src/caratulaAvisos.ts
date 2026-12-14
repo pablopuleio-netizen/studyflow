@@ -14,8 +14,11 @@ const RUIDO = new Set([
 
 const CORTOS = new Set(['ecg', 'imc', 'fsh', 'ip', 'hcru', 'iwrs', 'ae', 'eas', 'pk', 'fci', 'ci'])
 
-/** Condición, horario u otra instrucción añadida por Calendar. */
+/** Condición, horario u otra instrucción añadida por Calendar (ruta sin esquema). */
 const INSTRUCCION = /\b(antes(?:\s+de)?|despu[eé]s(?:\s+de)?|luego|horario|a\s*las\s*\d|\d{1,2}:\d{2}|\d{1,2}\s*hs|am|pm|verificar|coordinar|traslad|rem[ií]s|llamar|avisar|tambi[eé]n|adem[aá]s|solo\s+si|si\s+corresponde|si\s+no\s+lleva|no\s+citar|fuera\s+de|reconsent|discontinuar|pendiente\s+de\s+concili)\b/i
+
+/** Cancelaciones y otras alertas de sistema: sin etiqueta «Aviso de Calendar». */
+const ALERTA_SISTEMA = /\b(cancelad|no\s+citar|fuera\s+de\s+ventana|discontinuar|reconsent|fallar\s+la\s+visita|ausente)\b/i
 
 export function normalizarCaratula(texto: string) {
   return (texto || '')
@@ -25,6 +28,31 @@ export function normalizarCaratula(texto: string) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+}
+
+/** Misma cadena sin espacios: detecta palabras pegadas sin borrar dígitos ni letras. */
+export function firmaSinEspaciosCaratula(texto: string) {
+  return normalizarCaratula(texto).replace(/\s+/g, '')
+}
+
+/**
+ * Igualdad de ítem completo (ignora mayúsculas, tildes, espacios, viñetas y punto final).
+ * Si la única diferencia son espacios entre palabras (p. ej. SEACLIMATA vs SE ACLIMATA), coinciden.
+ * Números, unidades, negaciones e instrucciones adicionales siguen formando parte de la firma.
+ */
+export function itemCoincideCaratula(a: string, b: string) {
+  const na = normalizarCaratula(a)
+  const nb = normalizarCaratula(b)
+  if (!na || !nb) return false
+  if (na === nb) return true
+  return firmaSinEspaciosCaratula(na) === firmaSinEspaciosCaratula(nb)
+}
+
+export function esAlertaSistema(aviso: string) {
+  const texto = (aviso || '').trim()
+  if (!texto) return false
+  if (ALERTA_SISTEMA.test(texto)) return true
+  return /\b(matriz protocolar|identificador|modalidad operativa|no informa una visita|referencia calendar|pendiente de validar|no est[aá] confirmado|todav[ií]a no validado)\b/i.test(texto)
 }
 
 export function piezasCaratula(texto: string): string[] {
@@ -69,31 +97,49 @@ export function avisoRepiteProcedimiento(aviso: string, procedimiento: string): 
 export type CaratulaAvisosFiltrados = {
   avisos: string[]
   enfatizados: string[]
+  avisosEtiquetaCalendar: string[]
 }
 
 /**
- * Si el aviso repite un procedimiento del checklist, se omite el aviso y se enfatiza el ítem.
- * Si agrega condición/horario/instrucción, se conserva el texto completo del aviso.
+ * Con esquema: coincidencia de ítem completo → se omite el aviso y no se realza el procedimiento.
+ * Indicación propia o línea mezclada → se conserva el texto; lleva etiqueta «Aviso de Calendar»
+ * salvo alertas de sistema (cancelaciones, etc.).
  */
-export function filtrarAvisosCaratula(procedimientos: string[], avisos: string[]): CaratulaAvisosFiltrados {
+export function filtrarAvisosCaratula(
+  procedimientos: string[],
+  avisos: string[],
+  opciones: { enfatizarCoincidencias?: boolean } = {},
+): CaratulaAvisosFiltrados {
+  const enfatizar = Boolean(opciones.enfatizarCoincidencias)
   const enfatizados = new Set<string>()
   const visibles: string[] = []
+  const etiquetaCalendar: string[] = []
   for (const aviso of avisos) {
     const texto = (aviso || '').trim()
     if (!texto) continue
-    const match = procedimientos.find(proc => avisoRepiteProcedimiento(texto, proc))
-    if (match) {
-      enfatizados.add(match)
+    const matchExacto = procedimientos.find(proc => itemCoincideCaratula(texto, proc))
+    if (matchExacto) {
+      if (enfatizar) enfatizados.add(matchExacto)
       continue
     }
+    if (enfatizar) {
+      const matchFuzzy = procedimientos.find(proc => avisoRepiteProcedimiento(texto, proc))
+      if (matchFuzzy) {
+        enfatizados.add(matchFuzzy)
+        continue
+      }
+    }
     visibles.push(texto)
+    // Etiqueta solo con esquema confirmado (sin realce de coincidencias).
+    if (!enfatizar && !esAlertaSistema(texto)) etiquetaCalendar.push(texto)
   }
-  return { avisos: visibles, enfatizados: [...enfatizados] }
+  return { avisos: visibles, enfatizados: [...enfatizados], avisosEtiquetaCalendar: etiquetaCalendar }
 }
 
 export type VistaOperativa = {
   procedimientos: string[]
   avisos: string[]
+  avisosEtiquetaCalendar: string[]
   enfatizados: string[]
   motivo: string
   origen: 'esquemas' | 'calendar' | 'vacio'
@@ -128,11 +174,14 @@ export function componerVistaOperativa(args: {
 
   if (esquemas.length) {
     const procedimientos = consolidarProcedimientosConsentimiento(esquemas)
-    const filtrado = filtrarAvisosCaratula(procedimientos, avisosIn)
+    const filtrado = filtrarAvisosCaratula(procedimientos, avisosIn, { enfatizarCoincidencias: false })
+    const avisos = avisosSinFciDuplicado(filtrado.avisos, procedimientos)
+    const etiquetar = new Set(filtrado.avisosEtiquetaCalendar)
     return {
       procedimientos,
-      avisos: avisosSinFciDuplicado(filtrado.avisos, procedimientos),
-      enfatizados: sinEnfasisConsentimiento(filtrado.enfatizados),
+      avisos,
+      avisosEtiquetaCalendar: avisos.filter(aviso => etiquetar.has(aviso)),
+      enfatizados: [],
       motivo: '',
       origen: 'esquemas',
     }
@@ -144,6 +193,10 @@ export function componerVistaOperativa(args: {
 
   for (const aviso of avisosIn) {
     if (avisoRepiteConsentimiento(aviso, [], procedimientos)) continue
+    // Primero coincidencia completa: evita que «horario»/instrucciones del propio
+    // procedimiento lo manden a aviso en negrita (p. ej. EA´s … con horario).
+    const matchExacto = procedimientos.find(proc => itemCoincideCaratula(aviso, proc))
+    if (matchExacto) continue
     if (avisoEsIndicacionNueva(aviso)) {
       avisos.push(aviso)
       continue
@@ -169,6 +222,7 @@ export function componerVistaOperativa(args: {
     return {
       procedimientos: finales,
       avisos: avisosSinFciDuplicado(avisos, finales),
+      avisosEtiquetaCalendar: [],
       enfatizados: sinEnfasisConsentimiento([...enfatizados]),
       motivo: '',
       origen: 'calendar',
@@ -178,6 +232,7 @@ export function componerVistaOperativa(args: {
   return {
     procedimientos: [],
     avisos: avisosIn.filter(aviso => !avisoRepiteConsentimiento(aviso)),
+    avisosEtiquetaCalendar: [],
     enfatizados: [],
     motivo: motivo || (avisosIn.length ? '' : 'Sin esquema ni indicaciones de Calendar'),
     origen: 'vacio',

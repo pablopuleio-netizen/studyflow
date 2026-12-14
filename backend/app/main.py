@@ -17,6 +17,7 @@ from .clinical.estadisticas_api import router as clinical_estadisticas_router
 from .clinical.historico_api import router as clinical_historico_router
 from .clinical.sincronizacion_api import router as clinical_sincronizacion_router
 from .clinical.laboratorio_api import router as clinical_laboratorio_router
+from .clinical.laboratorio_historico_api import router as clinical_laboratorio_historico_router
 from .clinical.llegada_api import router as clinical_llegada_router
 from .clinical.sesion_api import router as sesion_router
 from .clinical.matrices import router as clinical_matrices_router
@@ -36,6 +37,7 @@ app.include_router(clinical_historico_router)
 app.include_router(clinical_estadisticas_router)
 app.include_router(clinical_sincronizacion_router)
 app.include_router(clinical_laboratorio_router)
+app.include_router(clinical_laboratorio_historico_router)
 app.include_router(clinical_llegada_router)
 app.include_router(clinical_atencion_router)
 app.include_router(clinical_auditoria_router)

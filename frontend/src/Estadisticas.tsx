@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 type PacienteRow = {
   protocolo: string
+  protocolos?: string[]
   participante: string
   nombre: string | null
   ultima_visita: string
@@ -44,8 +45,82 @@ type PuntoSerie = {
   derivado?: boolean
 }
 
+type LabDelta = { absoluto: number | null; porcentual: number | null }
+
+type LabPunto = {
+  id: number
+  visita: string
+  visita_origen: string
+  fecha: string | null
+  valor: string
+  valor_numerico: number | null
+  operador: string | null
+  unidad_original: string | null
+  unidad_normalizada: string | null
+  ref_min: number | null
+  ref_max: number | null
+  ref_texto: string | null
+  laboratorio_origen: string | null
+  tipo_muestra: string | null
+  anormal_informado: boolean | null
+  cs_ncs: string | null
+  es_basal: boolean
+  delta_basal: LabDelta
+  delta_anterior: LabDelta
+}
+
+type LabTarjeta = {
+  id: string
+  etiqueta: string
+  en_catalogo: boolean
+  ultimo: {
+    valor: string | null
+    valor_numerico: number | null
+    unidad: string | null
+    fecha: string | null
+    visita: string | null
+    ref_min: number | null
+    ref_max: number | null
+    anormal_informado: boolean | null
+    cs_ncs: string | null
+  } | null
+  basal: { valor: string | null; valor_numerico: number | null; unidad: string | null } | null
+  delta_basal: LabDelta | null
+  delta_anterior: LabDelta | null
+  puntos: number
+}
+
+type Laboratorio360 = {
+  protocolo: string
+  participante: string
+  parametros_disponibles: string[]
+  parametro_seleccionado: string | null
+  tarjetas: LabTarjeta[]
+  series: Record<string, { puntos: LabPunto[]; basal: Record<string, unknown> | null; total: number; etiqueta: string }>
+  historico: {
+    id: number
+    parametro_codigo: string
+    parametro_original: string
+    visita: string
+    resultado_en: string | null
+    valor: string
+    unidad_original: string | null
+    ref_min: number | null
+    ref_max: number | null
+    laboratorio_origen: string | null
+    es_basal: boolean
+    cs_ncs: string | null
+    anormal_informado: boolean | null
+    fuera_de_rango_referencia: boolean | null
+  }[]
+  limitaciones: string[]
+}
+
+type TimelineVisita = { visita: string; visita_id: string; fecha: string | null; basal: boolean; rol_visita: string; captura: string }
+
 type Ficha360 = {
   protocolo: string
+  protocolos_disponibles?: string[]
   participante: string
   nombre: string | null
   encabezado: {
@@ -57,9 +132,9 @@ type Ficha360 = {
   }
   tarjetas: Tarjeta[]
   series: Record<string, PuntoSerie[]>
-  timeline: { visita: string; visita_id: string; fecha: string | null; basal: boolean; rol_visita: string; captura: string }[]
+  timeline: TimelineVisita[]
   eventos_adversos: { visitas: { visita: string; visita_id: string; fecha: string | null; valor: string; disponibilidad: string }[]; nota: string }
-  hallazgos: { regla: string; tipo?: string; visita?: string; certeza?: string; evidencia?: Record<string, unknown> }[]
+  hallazgos: { regla: string; tipo?: string; visita?: string; visita_id?: string; certeza?: string; evidencia?: Record<string, unknown> }[]
   historico: {
     visitas: {
       visita: string
@@ -80,6 +155,26 @@ type Ficha360 = {
       }[]
     }[]
   }
+  laboratorio?: Laboratorio360
+}
+
+function tituloPaciente(nombre: string | null | undefined, participante: string) {
+  const n = (nombre || '').trim()
+  if (!n) return participante
+  if (n.includes(',')) return n
+  const partes = n.split(/\s+/).filter(Boolean)
+  if (partes.length >= 2) return `${partes[0]}, ${partes.slice(1).join(' ')}`
+  return n
+}
+
+function etiquetaVisitaOpcion(v: { visita: string; fecha: string | null }) {
+  const visita = (v.visita || '').trim() || 'Visita'
+  const fecha = (v.fecha || '').slice(0, 10)
+  const extras: string[] = []
+  if (fecha) extras.push(fecha)
+  const periodo = visita.match(/\b(?:Semana|Mes|D[ií]a)\s*\d+/i)
+  if (periodo && !fecha) extras.push(periodo[0])
+  return extras.length ? `${visita} · ${extras.join(' · ')}` : visita
 }
 
 function fmtDelta(n: number | null | undefined) {
@@ -177,22 +272,266 @@ function ChartPrincipal({ puntos, etiqueta }: { puntos: PuntoSerie[]; etiqueta: 
   )
 }
 
+function fmtLabDelta(d: LabDelta | null | undefined) {
+  if (!d || d.absoluto == null) return '—'
+  const pct = d.porcentual == null ? '' : ` (${d.porcentual > 0 ? '+' : ''}${d.porcentual}%)`
+  return `${d.absoluto > 0 ? '+' : ''}${d.absoluto}${pct}`
+}
+
+function ChartLab({ puntos, etiqueta }: { puntos: LabPunto[]; etiqueta: string }) {
+  const nums = puntos.map(p => p.valor_numerico).filter((n): n is number => n != null && !Number.isNaN(n))
+  if (!nums.length) return <p className="p360-muted">Sin serie numérica para {etiqueta}.</p>
+  const w = 560
+  const h = 160
+  const pad = 16
+  const min = Math.min(...nums)
+  const max = Math.max(...nums)
+  const span = max - min || 1
+  const coords = puntos
+    .map((p, i) => {
+      if (p.valor_numerico == null) return null
+      const x = pad + (i * (w - 2 * pad)) / Math.max(puntos.length - 1, 1)
+      const y = h - pad - ((p.valor_numerico - min) / span) * (h - 2 * pad)
+      return `${x},${y}`
+    })
+    .filter(Boolean)
+    .join(' ')
+  const refMin = puntos.find(p => p.ref_min != null)?.ref_min
+  const refMax = puntos.find(p => p.ref_max != null)?.ref_max
+  const yRef = (v: number) => h - pad - ((v - min) / span) * (h - 2 * pad)
+  return (
+    <div className="p360-chart">
+      <svg viewBox={`0 0 ${w} ${h}`} className="p360-chart-svg" role="img" aria-label={`Serie ${etiqueta}`}>
+        {refMin != null && refMin >= min && refMin <= max && (
+          <line x1={pad} x2={w - pad} y1={yRef(refMin)} y2={yRef(refMin)} stroke="#c4d0de" strokeDasharray="4 3" />
+        )}
+        {refMax != null && refMax >= min && refMax <= max && (
+          <line x1={pad} x2={w - pad} y1={yRef(refMax)} y2={yRef(refMax)} stroke="#c4d0de" strokeDasharray="4 3" />
+        )}
+        <polyline points={coords} fill="none" stroke="#1680e9" strokeWidth="2.5" />
+        {puntos.map((p, i) => {
+          if (p.valor_numerico == null) return null
+          const x = pad + (i * (w - 2 * pad)) / Math.max(puntos.length - 1, 1)
+          const y = h - pad - ((p.valor_numerico - min) / span) * (h - 2 * pad)
+          return <circle key={p.id} cx={x} cy={y} r={p.es_basal ? 5 : 3.5} fill={p.es_basal ? '#0b5cab' : '#1680e9'} />
+        })}
+      </svg>
+      <ul className="p360-chart-legend">
+        {puntos.map(p => (
+          <li key={p.id}>
+            <strong>{p.visita}</strong> {p.fecha || '—'} · {p.operador || ''}{p.valor}
+            {p.unidad_original ? ` ${p.unidad_original}` : ''}
+            {p.es_basal ? ' · basal' : ''}
+            {p.ref_min != null || p.ref_max != null ? ` · ref ${p.ref_min ?? '—'}–${p.ref_max ?? '—'}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function LaboratorioSection({
+  lab,
+  headers,
+}: {
+  lab: Laboratorio360
+  headers: Record<string, string>
+}) {
+  const conDatos = lab.tarjetas.filter(t => t.ultimo)
+  const [param, setParam] = useState(conDatos[0]?.id || lab.parametro_seleccionado || '')
+  const [tablaAbierta, setTablaAbierta] = useState(true)
+  const [revisiones, setRevisiones] = useState<{
+    resultado: { valor: string; parametro_codigo: string }
+    revisiones: { snapshot: { valor?: string }; reemplazado_en: string | null }[]
+  } | null>(null)
+
+  const serie = lab.series[param]
+  const puntos = serie?.puntos || []
+  const tarjeta = lab.tarjetas.find(t => t.id === param)
+  const disponibles = lab.parametros_disponibles
+
+  async function verRevisiones(resultadoId: number) {
+    const r = await fetch(`${API}/api/clinical/laboratorio-historico/resultados/${resultadoId}/revisiones`, { headers })
+    if (!r.ok) return
+    setRevisiones(await r.json())
+  }
+
+  return (
+    <section className="p360-panel p360-lab" data-testid="paciente-360-laboratorio">
+      <div className="p360-lab-head">
+        <h3>Laboratorio</h3>
+        <label className="p360-lab-select">
+          Parámetro
+          <select value={param} onChange={e => setParam(e.target.value)}>
+            {disponibles.map(c => {
+              const t = lab.tarjetas.find(x => x.id === c)
+              const label = t?.etiqueta || c
+              const marca = t?.ultimo ? '' : ' (sin datos)'
+              return <option key={c} value={c}>{label}{marca}</option>
+            })}
+          </select>
+        </label>
+      </div>
+
+      {conDatos.length === 0 ? (
+        <p className="p360-muted">Sin resultados de laboratorio para este participante (Etapa 4A · QA sintético).</p>
+      ) : (
+        <>
+          <div className="p360-cards p360-lab-cards">
+            {conDatos.map(t => (
+              <button
+                key={t.id}
+                type="button"
+                className={`p360-card${t.id === param ? ' is-active' : ''}`}
+                onClick={() => setParam(t.id)}
+              >
+                <div className="p360-card-top">
+                  <span className="p360-card-label">{t.etiqueta}</span>
+                </div>
+                <div className="p360-card-valor">
+                  {t.ultimo?.valor ?? '—'}
+                  {t.ultimo?.unidad ? <small> {t.ultimo.unidad}</small> : null}
+                </div>
+                <div className="p360-card-meta">
+                  vs basal {fmtLabDelta(t.delta_basal)} · vs ant. {fmtLabDelta(t.delta_anterior)}
+                </div>
+                <div className="p360-card-fecha">
+                  {t.ultimo?.fecha || '—'}
+                  {t.ultimo?.ref_min != null || t.ultimo?.ref_max != null
+                    ? ` · ref ${t.ultimo?.ref_min ?? '—'}–${t.ultimo?.ref_max ?? '—'}`
+                    : ''}
+                  {t.ultimo?.anormal_informado ? ' · anormal lab' : ''}
+                  {t.ultimo?.cs_ncs ? ` · ${t.ultimo.cs_ncs}` : ''}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <h4>{tarjeta?.etiqueta || param}</h4>
+          <ChartLab puntos={puntos} etiqueta={tarjeta?.etiqueta || param} />
+
+          <div className="p360-lab-deltas">
+            <p><strong>Basal confirmado:</strong> {tarjeta?.basal?.valor ?? '—'}{tarjeta?.basal?.unidad ? ` ${tarjeta.basal.unidad}` : ''} · Δ {fmtLabDelta(tarjeta?.delta_basal)}</p>
+            <p><strong>Anterior comparable:</strong> Δ {fmtLabDelta(tarjeta?.delta_anterior)}</p>
+          </div>
+
+          <button type="button" className="p360-toggle" onClick={() => setTablaAbierta(v => !v)}>
+            {tablaAbierta ? 'Ocultar tabla histórica de laboratorio' : 'Mostrar tabla histórica de laboratorio'}
+          </button>
+          {tablaAbierta && (
+            <table className="historico-tabla p360-tabla">
+              <thead>
+                <tr>
+                  <th>Visita</th>
+                  <th>Fecha</th>
+                  <th>Parámetro</th>
+                  <th>Valor</th>
+                  <th>Ref.</th>
+                  <th>Lab</th>
+                  <th>Flags</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {lab.historico
+                  .filter(r => !param || r.parametro_codigo === param)
+                  .map(r => (
+                    <tr key={r.id}>
+                      <td>{r.visita}{r.es_basal ? ' · basal' : ''}</td>
+                      <td>{r.resultado_en || '—'}</td>
+                      <td>{r.parametro_original}</td>
+                      <td>{r.valor}{r.unidad_original ? ` ${r.unidad_original}` : ''}</td>
+                      <td>{r.ref_min != null || r.ref_max != null ? `${r.ref_min ?? '—'}–${r.ref_max ?? '—'}` : '—'}</td>
+                      <td>{r.laboratorio_origen || '—'}</td>
+                      <td>
+                        {r.fuera_de_rango_referencia ? 'fuera ref' : ''}
+                        {r.anormal_informado ? ' anormal' : ''}
+                        {r.cs_ncs ? ` ${r.cs_ncs}` : ''}
+                        {!r.fuera_de_rango_referencia && !r.anormal_informado && !r.cs_ncs ? '—' : ''}
+                      </td>
+                      <td>
+                        <button type="button" className="p360-link" onClick={() => void verRevisiones(r.id)}>Registro / versiones</button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          )}
+          {revisiones && (
+            <div className="p360-revisiones">
+              <p>Vigente: {revisiones.resultado.valor} ({revisiones.resultado.parametro_codigo}) · historial append-only</p>
+              <ul>
+                {revisiones.revisiones.length === 0 && <li>Sin revisiones previas</li>}
+                {revisiones.revisiones.map((r, i) => (
+                  <li key={i}>{r.snapshot?.valor ?? '—'} · reemplazado {r.reemplazado_en?.slice(0, 19)}</li>
+                ))}
+              </ul>
+              <button type="button" className="p360-link" onClick={() => setRevisiones(null)}>Cerrar</button>
+            </div>
+          )}
+        </>
+      )}
+      <ul className="p360-lab-notas">
+        {(lab.limitaciones || []).map((n, i) => <li key={i}>{n}</li>)}
+      </ul>
+    </section>
+  )
+}
+
 function Paciente360View({
   ficha,
   onBack,
+  onProtocolo,
   headers,
 }: {
   ficha: Ficha360
   onBack: () => void
+  onProtocolo: (protocolo: string) => void
   headers: Record<string, string>
 }) {
   const [varId, setVarId] = useState(ficha.tarjetas[0]?.id || 'peso')
+  const [visitaSel, setVisitaSel] = useState<'todas' | string>('todas')
   const [tablaAbierta, setTablaAbierta] = useState(false)
   const [revisiones, setRevisiones] = useState<{ medicion_id: number; valor_vigente: string; revisiones: { valor: string; reemplazado_en: string }[] } | null>(null)
+
+  useEffect(() => {
+    setVisitaSel('todas')
+    setVarId(ficha.tarjetas[0]?.id || 'peso')
+    setTablaAbierta(false)
+    setRevisiones(null)
+  }, [ficha.protocolo, ficha.participante])
 
   const puntos = useMemo(() => ficha.series[varId] || [], [ficha, varId])
   const tarjetaActiva = ficha.tarjetas.find(t => t.id === varId)
   const cob = ficha.encabezado.cobertura
+  const protocolos = ficha.protocolos_disponibles?.length
+    ? ficha.protocolos_disponibles
+    : [ficha.protocolo]
+  const visitasOpts = useMemo(() => {
+    const items = [...(ficha.timeline || [])]
+    return items.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || b.visita_id.localeCompare(a.visita_id))
+  }, [ficha.timeline])
+  const visitaActiva = visitaSel === 'todas'
+    ? null
+    : (ficha.historico.visitas.find(v => v.visita_id === visitaSel)
+      || ficha.timeline.find(v => v.visita_id === visitaSel)
+      || null)
+  const historicoVisita = visitaSel === 'todas'
+    ? null
+    : ficha.historico.visitas.find(v => v.visita_id === visitaSel) || null
+  const eaVisita = visitaSel === 'todas'
+    ? ficha.eventos_adversos.visitas
+    : ficha.eventos_adversos.visitas.filter(e => e.visita_id === visitaSel)
+  const hallazgosVisita = visitaSel === 'todas'
+    ? (ficha.hallazgos || [])
+    : (ficha.hallazgos || []).filter(h => h.visita_id === visitaSel || (!h.visita_id && h.visita && historicoVisita && h.visita === historicoVisita.visita))
+  const labVisita = visitaSel === 'todas' || !ficha.laboratorio
+    ? null
+    : {
+        ...ficha.laboratorio,
+        historico: (ficha.laboratorio.historico || []).filter(h => h.visita === historicoVisita?.visita || h.visita === visitaActiva?.visita),
+      }
+  const titulo = tituloPaciente(ficha.nombre, ficha.participante)
 
   async function verRevisiones(medicionId: number | null | undefined) {
     if (!medicionId) return
@@ -204,11 +543,11 @@ function Paciente360View({
   return (
     <div className="p360">
       <div className="p360-head">
-        <button type="button" className="p360-back" onClick={onBack}>← Pacientes</button>
+        <button type="button" className="p360-back" onClick={onBack}>← Buscar pacientes</button>
         <div>
           <p className="eyebrow">PACIENTE 360°</p>
-          <h2>{ficha.participante}{ficha.nombre ? ` · ${ficha.nombre}` : ''}</h2>
-          <p className="p360-sub">{ficha.protocolo}</p>
+          <h2>{titulo}</h2>
+          <p className="p360-sub">Protocolo: {ficha.protocolo} · Participante: {ficha.participante}</p>
         </div>
         <ul className="p360-kpis">
           <li><span>Última visita</span><strong>{ficha.encabezado.ultima_visita || '—'}</strong></li>
@@ -218,81 +557,163 @@ function Paciente360View({
         </ul>
       </div>
 
-      <div className="p360-cards">
-        {ficha.tarjetas.map(t => (
-          <VariableCard key={t.id} tarjeta={t} activa={t.id === varId} onSelect={() => setVarId(t.id)} />
-        ))}
+      <div className="p360-selectores">
+        {protocolos.length > 1 && (
+          <label className="p360-select">Protocolo
+            <select
+              value={ficha.protocolo}
+              onChange={e => onProtocolo(e.target.value)}
+              aria-label="Protocolo del paciente"
+            >
+              {protocolos.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="p360-select">Visitas
+          <select
+            value={visitaSel}
+            onChange={e => setVisitaSel(e.target.value === 'todas' ? 'todas' : e.target.value)}
+            aria-label="Visitas del paciente"
+          >
+            <option value="todas">Todas las visitas</option>
+            {visitasOpts.map(v => (
+              <option key={v.visita_id} value={v.visita_id}>{etiquetaVisitaOpcion(v)}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
-      <section className="p360-panel">
-        <h3>{tarjetaActiva?.etiqueta || varId}</h3>
-        <ChartPrincipal puntos={puntos} etiqueta={tarjetaActiva?.etiqueta || varId} />
-      </section>
+      {visitaSel === 'todas' ? (
+        <>
+          <div className="p360-cards">
+            {ficha.tarjetas.map(t => (
+              <VariableCard key={t.id} tarjeta={t} activa={t.id === varId} onSelect={() => setVarId(t.id)} />
+            ))}
+          </div>
 
-      <div className="p360-grid">
-        <section className="p360-panel">
-          <h3>Línea temporal</h3>
-          <ol className="p360-timeline">
-            {ficha.timeline.map(v => (
-              <li key={v.visita_id} data-captura={v.captura}>
-                <strong>{v.visita}</strong>
-                <span>{v.fecha || '—'}</span>
-                <em>{v.captura}{v.basal ? ' · basal' : ''}{v.rol_visita === 'telefonica' ? ' · telefónica' : ''}</em>
-              </li>
-            ))}
-          </ol>
-        </section>
-        <section className="p360-panel">
-          <h3>Eventos adversos (flag por visita)</h3>
-          <p className="p360-muted">{ficha.eventos_adversos.nota}</p>
-          <ul className="p360-ea">
-            {ficha.eventos_adversos.visitas.length === 0 && <li>Sin captura de EA</li>}
-            {ficha.eventos_adversos.visitas.map(e => (
-              <li key={e.visita_id} data-ea={e.disponibilidad}>
-                {e.visita} · {e.fecha || '—'} · <strong>{e.valor}</strong>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section className="p360-panel">
-          <h3>Hallazgos</h3>
-          <ul className="p360-hallazgos">
-            {(ficha.hallazgos || []).length === 0 && <li className="p360-muted">Sin hallazgos sustentados</li>}
-            {(ficha.hallazgos || []).map((h, i) => (
-              <li key={`${h.regla || 'regla'}-${h.visita || i}-${i}`} data-tipo={h.tipo || ''}>
-                <strong>{h.regla || '—'}</strong>
-                {h.visita ? ` · ${h.visita}` : ''}
-                {h.tipo ? ` · ${h.tipo}` : ''}
-                {h.certeza ? ` · ${h.certeza}` : ''}
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
+          <section className="p360-panel">
+            <h3>{tarjetaActiva?.etiqueta || varId}</h3>
+            <ChartPrincipal puntos={puntos} etiqueta={tarjetaActiva?.etiqueta || varId} />
+          </section>
 
-      <section className="p360-panel">
-        <button type="button" className="p360-toggle" onClick={() => setTablaAbierta(v => !v)}>
-          {tablaAbierta ? 'Ocultar tabla histórica' : 'Mostrar tabla histórica'}
-        </button>
-        {tablaAbierta && (
-          <table className="historico-tabla p360-tabla">
-            <thead>
-              <tr>
-                <th>Visita</th>
-                <th>Fecha</th>
-                <th>Variable</th>
-                <th>Valor</th>
-                <th>Toma / pos.</th>
-                <th>Origen</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {ficha.historico.visitas.flatMap(v =>
-                (v.mediciones.length ? v.mediciones : [null]).map((m, i) => (
-                  <tr key={`${v.visita_id}-${m?.variable || 'x'}-${i}`}>
-                    <td>{v.visita}{v.basal ? ' · basal' : ''}</td>
-                    <td>{v.fecha || '—'}</td>
+          {ficha.laboratorio && <LaboratorioSection lab={ficha.laboratorio} headers={headers} />}
+
+          <div className="p360-grid">
+            <section className="p360-panel">
+              <h3>Línea temporal</h3>
+              <ol className="p360-timeline">
+                {ficha.timeline.map(v => (
+                  <li key={v.visita_id} data-captura={v.captura}>
+                    <strong>{v.visita}</strong>
+                    <span>{v.fecha || '—'}</span>
+                    <em>{v.captura}{v.basal ? ' · basal' : ''}{v.rol_visita === 'telefonica' ? ' · telefónica' : ''}</em>
+                  </li>
+                ))}
+              </ol>
+            </section>
+            <section className="p360-panel">
+              <h3>Eventos adversos (flag por visita)</h3>
+              <p className="p360-muted">{ficha.eventos_adversos.nota}</p>
+              <ul className="p360-ea">
+                {ficha.eventos_adversos.visitas.length === 0 && <li>Sin captura de EA</li>}
+                {ficha.eventos_adversos.visitas.map(e => (
+                  <li key={e.visita_id} data-ea={e.disponibilidad}>
+                    {e.visita} · {e.fecha || '—'} · <strong>{e.valor}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section className="p360-panel">
+              <h3>Hallazgos</h3>
+              <ul className="p360-hallazgos">
+                {(ficha.hallazgos || []).length === 0 && <li className="p360-muted">Sin hallazgos sustentados</li>}
+                {(ficha.hallazgos || []).map((h, i) => (
+                  <li key={`${h.regla || 'regla'}-${h.visita || i}-${i}`} data-tipo={h.tipo || ''}>
+                    <strong>{h.regla || '—'}</strong>
+                    {h.visita ? ` · ${h.visita}` : ''}
+                    {h.tipo ? ` · ${h.tipo}` : ''}
+                    {h.certeza ? ` · ${h.certeza}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <section className="p360-panel">
+            <button type="button" className="p360-toggle" onClick={() => setTablaAbierta(v => !v)}>
+              {tablaAbierta ? 'Ocultar tabla histórica' : 'Mostrar tabla histórica'}
+            </button>
+            {tablaAbierta && (
+              <table className="historico-tabla p360-tabla">
+                <thead>
+                  <tr>
+                    <th>Visita</th>
+                    <th>Fecha</th>
+                    <th>Variable</th>
+                    <th>Valor</th>
+                    <th>Toma / pos.</th>
+                    <th>Origen</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ficha.historico.visitas.flatMap(v =>
+                    (v.mediciones.length ? v.mediciones : [null]).map((m, i) => (
+                      <tr key={`${v.visita_id}-${m?.variable || 'x'}-${i}`}>
+                        <td>{v.visita}{v.basal ? ' · basal' : ''}</td>
+                        <td>{v.fecha || '—'}</td>
+                        <td>{m?.variable || '—'}</td>
+                        <td>{m ? `${m.valor}${m.unidad ? ` ${m.unidad}` : ''}` : 'Sin mediciones'}</td>
+                        <td>{m?.toma != null ? `toma ${m.toma}` : '—'}{m?.posicion ? ` · ${m.posicion}` : ''}{m?.hora ? ` · ${m.hora}` : ''}</td>
+                        <td>{m?.referencia_alpha || '—'}</td>
+                        <td>
+                          {m?.medicion_id ? (
+                            <button type="button" className="p360-link" onClick={() => void verRevisiones(m.medicion_id)}>Versiones</button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            )}
+            {revisiones && (
+              <div className="p360-revisiones">
+                <p>Vigente: {revisiones.valor_vigente} · historial (solo lectura)</p>
+                <ul>
+                  {revisiones.revisiones.length === 0 && <li>Sin revisiones previas</li>}
+                  {revisiones.revisiones.map((r, i) => (
+                    <li key={i}>{r.valor} · reemplazado {r.reemplazado_en?.slice(0, 19)}</li>
+                  ))}
+                </ul>
+                <button type="button" className="p360-link" onClick={() => setRevisiones(null)}>Cerrar</button>
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        <>
+          <section className="p360-panel">
+            <h3>Detalle de visita</h3>
+            <p className="p360-sub">
+              {historicoVisita?.visita || visitaActiva?.visita || visitaSel}
+              {(historicoVisita?.fecha || visitaActiva?.fecha) ? ` · ${(historicoVisita?.fecha || visitaActiva?.fecha || '').slice(0, 10)}` : ''}
+              {historicoVisita?.basal || (visitaActiva && 'basal' in visitaActiva && visitaActiva.basal) ? ' · basal' : ''}
+              {visitaActiva && 'captura' in visitaActiva ? ` · ${visitaActiva.captura}` : ''}
+            </p>
+            <table className="historico-tabla p360-tabla">
+              <thead>
+                <tr>
+                  <th>Variable</th>
+                  <th>Valor</th>
+                  <th>Toma / pos.</th>
+                  <th>Origen</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(historicoVisita?.mediciones?.length ? historicoVisita.mediciones : [null]).map((m, i) => (
+                  <tr key={`${visitaSel}-${m?.variable || 'x'}-${i}`}>
                     <td>{m?.variable || '—'}</td>
                     <td>{m ? `${m.valor}${m.unidad ? ` ${m.unidad}` : ''}` : 'Sin mediciones'}</td>
                     <td>{m?.toma != null ? `toma ${m.toma}` : '—'}{m?.posicion ? ` · ${m.posicion}` : ''}{m?.hora ? ` · ${m.hora}` : ''}</td>
@@ -303,24 +724,67 @@ function Paciente360View({
                       ) : null}
                     </td>
                   </tr>
-                )),
+                ))}
+              </tbody>
+            </table>
+            {revisiones && (
+              <div className="p360-revisiones">
+                <p>Vigente: {revisiones.valor_vigente} · historial (solo lectura)</p>
+                <ul>
+                  {revisiones.revisiones.length === 0 && <li>Sin revisiones previas</li>}
+                  {revisiones.revisiones.map((r, i) => (
+                    <li key={i}>{r.valor} · reemplazado {r.reemplazado_en?.slice(0, 19)}</li>
+                  ))}
+                </ul>
+                <button type="button" className="p360-link" onClick={() => setRevisiones(null)}>Cerrar</button>
+              </div>
+            )}
+          </section>
+
+          <div className="p360-grid">
+            <section className="p360-panel">
+              <h3>Eventos adversos</h3>
+              <ul className="p360-ea">
+                {eaVisita.length === 0 && <li>Sin captura de EA en esta visita</li>}
+                {eaVisita.map(e => (
+                  <li key={e.visita_id} data-ea={e.disponibilidad}>
+                    {e.visita} · {e.fecha || '—'} · <strong>{e.valor}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section className="p360-panel">
+              <h3>Hallazgos</h3>
+              <ul className="p360-hallazgos">
+                {hallazgosVisita.length === 0 && <li className="p360-muted">Sin hallazgos en esta visita</li>}
+                {hallazgosVisita.map((h, i) => (
+                  <li key={`${h.regla || 'regla'}-${h.visita || i}-${i}`} data-tipo={h.tipo || ''}>
+                    <strong>{h.regla || '—'}</strong>
+                    {h.tipo ? ` · ${h.tipo}` : ''}
+                    {h.certeza ? ` · ${h.certeza}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section className="p360-panel">
+              <h3>Laboratorio</h3>
+              {!labVisita || labVisita.historico.length === 0 ? (
+                <p className="p360-muted">Sin resultados de laboratorio en esta visita</p>
+              ) : (
+                <ul className="p360-ea">
+                  {labVisita.historico.map(h => (
+                    <li key={h.id}>
+                      <strong>{h.parametro_codigo || h.parametro_original}</strong>
+                      {' · '}{h.valor}{h.unidad_original ? ` ${h.unidad_original}` : ''}
+                      {h.resultado_en ? ` · ${h.resultado_en.slice(0, 10)}` : ''}
+                    </li>
+                  ))}
+                </ul>
               )}
-            </tbody>
-          </table>
-        )}
-        {revisiones && (
-          <div className="p360-revisiones">
-            <p>Vigente: {revisiones.valor_vigente} · historial (solo lectura)</p>
-            <ul>
-              {revisiones.revisiones.length === 0 && <li>Sin revisiones previas</li>}
-              {revisiones.revisiones.map((r, i) => (
-                <li key={i}>{r.valor} · reemplazado {r.reemplazado_en?.slice(0, 19)}</li>
-              ))}
-            </ul>
-            <button type="button" className="p360-link" onClick={() => setRevisiones(null)}>Cerrar</button>
+            </section>
           </div>
-        )}
-      </section>
+        </>
+      )}
     </div>
   )
 }
@@ -378,8 +842,9 @@ function fmtDuracion(seg: number | null | undefined): string {
 
 export function Estadisticas() {
   const [usuario] = useState(() => localStorage.getItem('studyflow-usuario') || '1')
-  const [protocolo, setProtocolo] = useState('')
+  const [protocoloSync, setProtocoloSync] = useState('')
   const [q, setQ] = useState('')
+  const [buscado, setBuscado] = useState(false)
   const [opciones, setOpciones] = useState<{ protocolos: string[] }>({ protocolos: [] })
   const [pacientes, setPacientes] = useState<PacienteRow[]>([])
   const [ficha, setFicha] = useState<Ficha360 | null>(null)
@@ -387,6 +852,8 @@ export function Estadisticas() {
   const [cargando, setCargando] = useState(false)
   const [sync, setSync] = useState<SyncEstado | null>(null)
   const [syncMsg, setSyncMsg] = useState('')
+  const [syncAbierto, setSyncAbierto] = useState(false)
+  const deepLinkHecho = useRef(false)
 
   const headers = { 'X-Usuario-Id': usuario }
 
@@ -397,12 +864,18 @@ export function Estadisticas() {
       .catch(() => setOpciones({ protocolos: [] }))
   }, [usuario])
 
-  async function cargarListado(proto = protocolo, busqueda = q) {
+  async function cargarListado(busqueda = q) {
+    const texto = busqueda.trim()
+    if (!texto) {
+      setPacientes([])
+      setBuscado(false)
+      setAviso('')
+      return
+    }
     setCargando(true)
     setAviso('')
-    const params = new URLSearchParams()
-    if (proto.trim()) params.set('protocolo', proto.trim())
-    if (busqueda.trim()) params.set('q', busqueda.trim())
+    setBuscado(true)
+    const params = new URLSearchParams({ q: texto })
     const r = await fetch(`${API}/api/clinical/estadisticas/pacientes?${params}`, { headers })
     setCargando(false)
     if (!r.ok) {
@@ -414,25 +887,36 @@ export function Estadisticas() {
     setPacientes(data.pacientes || [])
   }
 
-  useEffect(() => {
-    const proto = localStorage.getItem('studyflow-360-protocolo') || ''
-    const part = localStorage.getItem('studyflow-360-participante') || ''
-    if (proto || part) {
-      setProtocolo(proto)
-      setQ(part)
-      localStorage.removeItem('studyflow-360-protocolo')
-      localStorage.removeItem('studyflow-360-participante')
-      void cargarListado(proto, part)
-      if (proto && part) {
-        void abrirPaciente({ protocolo: proto, participante: part } as PacienteRow)
-      }
+  async function abrirPaciente(row: Pick<PacienteRow, 'participante' | 'protocolo'>) {
+    setCargando(true)
+    setAviso('')
+    const r = await fetch(
+      `${API}/api/clinical/estadisticas/paciente?participante=${encodeURIComponent(row.participante)}&protocolo=${encodeURIComponent(row.protocolo)}`,
+      { headers },
+    )
+    setCargando(false)
+    if (!r.ok) {
+      setAviso('No se pudo abrir el paciente.')
       return
     }
-    void cargarListado()
+    setFicha(await r.json())
+  }
+
+  useEffect(() => {
+    if (deepLinkHecho.current) return
+    const proto = localStorage.getItem('studyflow-360-protocolo') || ''
+    const part = localStorage.getItem('studyflow-360-participante') || ''
+    if (!proto && !part) return
+    deepLinkHecho.current = true
+    setProtocoloSync(proto)
+    setQ(part)
+    localStorage.removeItem('studyflow-360-protocolo')
+    localStorage.removeItem('studyflow-360-participante')
+    if (part) void cargarListado(part)
+    if (proto && part) void abrirPaciente({ protocolo: proto, participante: part })
   }, [usuario])
 
   async function refrescarSync() {
-    // Sin filtros de alcance: el backend prioriza la sync activa del centro (heartbeat real).
     const r = await fetch(`${API}/api/clinical/sincronizacion`, { headers })
     if (r.ok) setSync(await r.json())
   }
@@ -441,13 +925,13 @@ export function Estadisticas() {
     void refrescarSync()
     const t = window.setInterval(() => { void refrescarSync() }, 5000)
     return () => window.clearInterval(t)
-  }, [usuario, protocolo, q])
+  }, [usuario])
 
   async function iniciarSync(alcance: 'paciente' | 'protocolo' | 'centro') {
     setSyncMsg('')
     const body: Record<string, string> = { alcance }
-    if (alcance !== 'centro') body.protocolo = protocolo.trim()
-    if (alcance === 'paciente') body.participante = q.trim()
+    if (alcance !== 'centro') body.protocolo = protocoloSync.trim() || ficha?.protocolo || ''
+    if (alcance === 'paciente') body.participante = (ficha?.participante || q).trim()
     const r = await fetch(`${API}/api/clinical/sincronizacion`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -484,24 +968,15 @@ export function Estadisticas() {
     }
   }
 
-  async function abrirPaciente(row: PacienteRow) {    setCargando(true)
-    setAviso('')
-    const r = await fetch(
-      `${API}/api/clinical/estadisticas/paciente?participante=${encodeURIComponent(row.participante)}&protocolo=${encodeURIComponent(row.protocolo)}`,
-      { headers },
-    )
-    setCargando(false)
-    if (!r.ok) {
-      setAviso('No se pudo abrir el paciente.')
-      return
-    }
-    setFicha(await r.json())
-  }
-
   if (ficha) {
     return (
       <section className="estadisticas">
-        <Paciente360View ficha={ficha} onBack={() => setFicha(null)} headers={headers} />
+        <Paciente360View
+          ficha={ficha}
+          onBack={() => setFicha(null)}
+          onProtocolo={proto => void abrirPaciente({ participante: ficha.participante, protocolo: proto })}
+          headers={headers}
+        />
       </section>
     )
   }
@@ -517,26 +992,83 @@ export function Estadisticas() {
 
   return (
     <section className="estadisticas">
-      <p className="eyebrow">ESTADÍSTICAS</p>
-      <h1>Pacientes</h1>
-      <p className="p360-muted">Seleccioná un participante para ver la ficha 360°. Solo fuente Alpha por defecto.</p>
+      <p className="eyebrow">PACIENTE 360°</p>
+      <h1>Paciente 360°</h1>
+      <p className="p360-muted">Buscá un paciente del centro y abrí su ficha. La evolución completa o cada visita quedan en la misma ficha.</p>
 
-      <div className="sync-panel">
-        <div className="sync-panel-head">
+      <div className="estadisticas-filtros p360-busqueda">
+        <label className="p360-busqueda-campo">Buscar por nombre, apellido o ID
+          <input
+            value={q}
+            placeholder="Nombre, apellido o ID"
+            onChange={e => {
+              setQ(e.target.value)
+              if (!e.target.value.trim()) {
+                setPacientes([])
+                setBuscado(false)
+              }
+            }}
+            onKeyDown={e => { if (e.key === 'Enter') void cargarListado(q) }}
+            autoFocus
+          />
+        </label>
+        <button type="button" onClick={() => void cargarListado(q)} disabled={cargando || !q.trim()}>
+          {cargando ? 'Buscando…' : 'Buscar'}
+        </button>
+      </div>
+      {aviso && <p className="sync-notice">{aviso}</p>}
+
+      {!buscado && !cargando && (
+        <p className="p360-muted">Escribí un nombre, apellido o ID para ver resultados.</p>
+      )}
+
+      {buscado && (
+        <ul className="p360-resultados" aria-label="Resultados de búsqueda">
+          {pacientes.length === 0 && !cargando && (
+            <li className="p360-muted">Sin pacientes para «{q.trim()}»</li>
+          )}
+          {pacientes.map(p => {
+            const titulo = tituloPaciente(p.nombre, p.participante)
+            return (
+              <li key={p.participante}>
+                <button type="button" className="p360-resultado" onClick={() => void abrirPaciente(p)}>
+                  <strong>{titulo}</strong>
+                  <span>{p.protocolo} · {p.participante}</span>
+                  {p.protocolos && p.protocolos.length > 1 ? (
+                    <em>{p.protocolos.length} protocolos</em>
+                  ) : null}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      <details className="sync-panel p360-sync" open={syncAbierto} onToggle={e => setSyncAbierto((e.target as HTMLDetailsElement).open)}>
+        <summary>
           <strong>Sincronización histórica</strong>
           <span className={`sync-ext ${s?.extension?.conectada ? 'is-on' : 'is-off'}`}>
             Extensión: {s?.extension?.conectada ? 'conectada' : 'sin heartbeat'}
           </span>
-        </div>
+        </summary>
         <p className="p360-muted">
           Alpha solo lectura vía extensión. Sin sesión autorizada no se simula éxito.
           Última exitosa: {s?.ultima_exitosa_en?.slice(0, 19) || sync?.ultima_exitosa_en?.slice(0, 19) || '—'}.
         </p>
         <div className="estadisticas-filtros sync-actions">
-          <button type="button" onClick={() => void iniciarSync('paciente')} disabled={syncActiva || !protocolo.trim() || !q.trim()}>
+          <label>Protocolo sync
+            <input
+              list="stats-protocolos"
+              value={protocoloSync}
+              onChange={e => setProtocoloSync(e.target.value)}
+              placeholder="Código de protocolo"
+            />
+          </label>
+          <datalist id="stats-protocolos">{opciones.protocolos.map(c => <option key={c} value={c} />)}</datalist>
+          <button type="button" onClick={() => void iniciarSync('paciente')} disabled={syncActiva || !(protocoloSync.trim() && q.trim())}>
             Actualizar paciente
           </button>
-          <button type="button" onClick={() => void iniciarSync('protocolo')} disabled={syncActiva || !protocolo.trim()}>
+          <button type="button" onClick={() => void iniciarSync('protocolo')} disabled={syncActiva || !protocoloSync.trim()}>
             Actualizar protocolo
           </button>
           <button type="button" onClick={() => void iniciarSync('centro')} disabled={syncActiva}>
@@ -586,65 +1118,7 @@ export function Estadisticas() {
           </div>
         )}
         {syncMsg && <p className="sync-notice">{syncMsg}</p>}
-      </div>
-
-      <div className="estadisticas-filtros">
-        <label>Protocolo
-          <input
-            list="stats-protocolos"
-            value={protocolo}
-            onChange={e => setProtocolo(e.target.value)}
-            onBlur={() => void cargarListado(protocolo, q)}
-          />
-        </label>
-        <datalist id="stats-protocolos">{opciones.protocolos.map(c => <option key={c} value={c} />)}</datalist>
-        <label>Buscar
-          <input
-            value={q}
-            placeholder="Nº participante"
-            onChange={e => setQ(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') void cargarListado(protocolo, q) }}
-          />
-        </label>
-        <button type="button" onClick={() => void cargarListado(protocolo, q)} disabled={cargando}>
-          {cargando ? 'Cargando…' : 'Actualizar'}
-        </button>
-      </div>
-      {aviso && <p className="sync-notice">{aviso}</p>}
-      <table className="historico-tabla p360-listado">
-        <thead>
-          <tr>
-            <th>Participante</th>
-            <th>Protocolo</th>
-            <th>Última visita</th>
-            <th>Peso</th>
-            <th>Δ basal</th>
-            <th>PA</th>
-            <th>Cobertura</th>
-            <th>Hallazgos</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pacientes.length === 0 && (
-            <tr><td colSpan={8}>{cargando ? 'Cargando…' : 'Sin pacientes en el alcance'}</td></tr>
-          )}
-          {pacientes.map(p => (
-            <tr key={`${p.protocolo}-${p.participante}`} className="p360-row" onClick={() => void abrirPaciente(p)}>
-              <td>
-                <strong>{p.participante}</strong>
-                {p.nombre ? <div className="p360-muted">{p.nombre}</div> : null}
-              </td>
-              <td>{p.protocolo}</td>
-              <td>{p.ultima_visita}{p.ultima_fecha ? ` · ${p.ultima_fecha}` : ''}</td>
-              <td>{p.ultimo_peso ?? '—'}</td>
-              <td>{fmtDelta(p.delta_peso_basal)}</td>
-              <td>{p.ultima_pa ?? '—'}</td>
-              <td>{p.cobertura.completas}/{p.cobertura.visitas_total}</td>
-              <td>{p.hallazgos}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      </details>
     </section>
   )
 }

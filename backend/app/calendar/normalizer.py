@@ -272,15 +272,24 @@ def _physician(text: str) -> str:
     return " · ".join(_nombres_en(text or ""))
 
 
-def _operational_modality(text: str) -> str:
+def _telefonica_pegada_al_protocolo(text: str, estudio: str = "") -> bool:
+    """TELEFONICA/TELEFÓNICA al inicio, pegada o con espacios al protocolo reconocido."""
+    estudio_fold = re.sub(r"[^A-Z0-9]+", "", _fold(estudio or ""))
+    if not estudio_fold:
+        return False
+    compacto = re.sub(r"[^A-Z0-9]+", "", _fold(text or ""))
+    return bool(re.match(rf"TELEFONICA{re.escape(estudio_fold)}", compacto, re.IGNORECASE))
+
+
+def _operational_modality(text: str, estudio: str = "") -> str:
     folded = _fold(text)
-    telephone = re.search(r"\bTELEFONICA\b", folded, re.IGNORECASE)
-    in_person = re.search(r"\bPRESENCIAL\b", folded, re.IGNORECASE)
-    if telephone and in_person:
+    es_telefonica = bool(re.search(r"\bTELEFONICA\b", folded, re.IGNORECASE)) or _telefonica_pegada_al_protocolo(text, estudio)
+    es_presencial = bool(re.search(r"\bPRESENCIAL\b", folded, re.IGNORECASE))
+    if es_telefonica and es_presencial:
         return "No definida"
-    if telephone:
+    if es_telefonica:
         return "Telefónica"
-    if in_person:
+    if es_presencial:
         return "Presencial"
     return "No definida"
 
@@ -494,7 +503,7 @@ def normalize_event(
     # CHAGAS sin médico en Calendar → Dra. Belén López.
     if not physician and study.estudio.strip().casefold() == "chagas":
         physician = "Belén López"
-    operational = _operational_modality(combined)
+    operational = _operational_modality(combined, study.estudio)
     observations = [label for pattern, label in OBSERVATION_LABELS if pattern.search(combined)]
     tipo = ""
     if LAB_RE.search(combined):

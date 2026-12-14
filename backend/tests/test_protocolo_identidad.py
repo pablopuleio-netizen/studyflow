@@ -151,12 +151,13 @@ def test_lectura_unifica_pares_iguales_y_reporta_conflictos():
     assert cob["protocolo"] == "J2A-MC-GZVA"
     assert cob["resumen"]["pacientes"] == 1
 
-    lista = listado_pacientes(session, centro, protocolo="02")
+    lista = listado_pacientes(session, centro, protocolo="02", q="P1")
     assert lista["total"] == 1
     assert lista["pacientes"][0]["protocolo"] == "J2A-MC-GZVA"
 
     p360 = paciente_360(session, centro, "P1", "GZVA")
     assert p360["protocolo"] == "J2A-MC-GZVA"
+    assert p360["protocolo"] in p360["protocolos_disponibles"]
     assert len(p360["conflictos_identidad"]) == 1
 
 

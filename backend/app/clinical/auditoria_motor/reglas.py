@@ -209,6 +209,19 @@ def evaluar_todas(
                     cand["protocolo"] = prot
                     salida.append(cand)
             anterior_filas = filas
+
+    # Etapa 4A: calidad de datos de laboratorio (fuentes QA únicamente).
+    from .reglas_lab import evaluar_laboratorio
+
+    salida.extend(
+        evaluar_laboratorio(
+            session,
+            centro_id,
+            fuentes=fuentes,
+            protocolo=protocolo,
+            participante=participante,
+        )
+    )
     return salida
 
 

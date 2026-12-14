@@ -16,7 +16,7 @@ export async function leerCalendario({ centroId, fecha }) {
       ],
     }
   }
-  const sello = centroId === "centro-a" ? "A" : centroId === "centro-b" ? "B" : null
+  const sello = centroId === "centro-a" ? "A" : centroId === "centro-b" ? "B" : centroId === "demo-hosting" ? "D" : null
   if (!sello) return { ok: false, motivo: "el centro ficticio no tiene calendario local" }
   return {
     ok: true,

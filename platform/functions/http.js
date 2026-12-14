@@ -4,13 +4,15 @@ import { getStorage } from "firebase-admin/storage"
 import { onRequest } from "firebase-functions/v2/https"
 import { atender } from "./api.js"
 
-const ORIGENES = new Set([
+export const ORIGENES = new Set([
   "http://127.0.0.1:8787",
   "http://localhost:8787",
   "http://127.0.0.1:8788",
   "http://localhost:8788",
   "http://127.0.0.1:5173",
   "http://localhost:5173",
+  "https://studyflow-dev-49e37.web.app",
+  "https://studyflow-dev-49e37.firebaseapp.com",
 ])
 
 function aplicacion() {

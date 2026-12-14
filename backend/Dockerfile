@@ -9,5 +9,7 @@ COPY alembic ./alembic
 COPY alembic_alpha.ini .
 COPY alembic_alpha ./alembic_alpha
 COPY docker ./docker
+COPY scripts ./scripts
+COPY tests ./tests
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 

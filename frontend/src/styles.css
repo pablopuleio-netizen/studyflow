@@ -521,6 +521,21 @@ button.linkish { background: none; border: 0; color: inherit; text-decoration: u
 .sync-bar-fill { height: 100%; background: #2178b8; transition: width .25s ease; }
 .auditoria-no-evaluable { margin-top: 16px; font-size: 13px; color: #4a617a; }
 .p360-muted { color: #6b7c91; font-size: 13px; margin: 0 0 10px; }
+.p360-busqueda { align-items: end; }
+.p360-busqueda-campo { flex: 1 1 280px; min-width: 220px; }
+.p360-busqueda-campo input { min-width: 100%; width: 100%; }
+.p360-resultados { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 8px; }
+.p360-resultado { width: 100%; text-align: left; border: 1px solid #d7e0ea; background: #fff; border-radius: 10px; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; color: #16324f; font: inherit; }
+.p360-resultado:hover { border-color: #1680e9; background: #f3f7fb; }
+.p360-resultado strong { font-size: 15px; }
+.p360-resultado span { font-size: 13px; color: #5a6d82; }
+.p360-resultado em { font-size: 12px; color: #6b7c91; font-style: normal; }
+.p360-selectores { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 14px; }
+.p360-select { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #24405f; min-width: 220px; }
+.p360-select select { font: inherit; padding: 8px 10px; border: 1px solid #d1dce8; border-radius: 8px; background: #fff; color: #24405f; }
+.p360-sync { margin-top: 24px; }
+.p360-sync > summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; align-items: center; list-style: none; }
+.p360-sync > summary::-webkit-details-marker { display: none; }
 .p360-listado tbody tr.p360-row { cursor: pointer; }
 .p360-listado tbody tr.p360-row:hover { background: #f3f7fb; }
 .p360-head { display: grid; gap: 12px; margin-bottom: 16px; }
@@ -552,6 +567,16 @@ button.linkish { background: none; border: 0; color: inherit; text-decoration: u
 .p360-ea li[data-ea="si"] strong { color: #3d4f66; }
 .p360-toggle, .p360-link { border: 0; background: none; color: #1680e9; cursor: pointer; font-weight: 700; padding: 0; }
 .p360-revisiones { margin-top: 10px; font-size: 13px; background: #f7fafc; border-radius: 8px; padding: 10px; }
+.p360-lab-head { display: flex; justify-content: space-between; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 8px; }
+.p360-lab-head h3 { margin: 0; }
+.p360-lab-select { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5a6d82; }
+.p360-lab-select select { min-width: 200px; padding: 6px 8px; border: 1px solid #d7e0ea; border-radius: 8px; }
+.p360-lab-cards { margin-top: 4px; }
+.p360-lab-deltas { font-size: 13px; color: #4a617a; margin: 8px 0 12px; }
+.p360-lab-deltas p { margin: 4px 0; }
+.p360-lab-notas { margin: 12px 0 0; padding-left: 18px; font-size: 12px; color: #6b7c91; }
+.p360-lab h4 { margin: 4px 0 8px; font-size: 14px; color: #16324f; }
+.p360-chart-svg { width: 100%; height: auto; background: #f8fafc; border-radius: 8px; }
 @media (max-width: 1100px) {
   .p360-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .p360-grid, .p360-kpis { grid-template-columns: 1fr 1fr; }
@@ -656,6 +681,9 @@ button.linkish { background: none; border: 0; color: inherit; text-decoration: u
 .draft-sheet ol.procedimientos li.proc-enfatizado{font-weight:700;background:#f3f7fb;border-bottom-color:#365572;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .draft-sheet ol.procedimientos li.proc-enfatizado .box{border-color:#1b304b;border-width:2px}
 .avisos-calendario-visita{display:grid;gap:6px;margin:8px 0 12px}
+.etiqueta-aviso-calendar{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border:1.5px solid currentColor;padding:1px 5px;margin-right:4px;line-height:1.2;vertical-align:middle;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.alerta-fci-banner.aviso-calendar,.day-sheet .fila-aviso.aviso-calendar .texto,.day-sheet .alerta.aviso-calendar,.aviso-calendar-lista{border-left:3px solid currentColor;padding-left:8px;font-weight:750;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.aviso-calendar-lista{display:inline-block;margin-top:4px}
 .draft-sheet .conciliacion{margin-top:6mm;break-inside:avoid}
 .draft-sheet .conciliacion h3{margin:0 0 4px;font-size:13px}
 .draft-sheet .obs-visita{margin:0 0 3px;font-size:12px;font-weight:700}
@@ -768,8 +796,8 @@ body.print-borrador .coordination > *:not(.draft-sheet){display:none!important}
 @media print{.medida-jornada{display:none!important}}
 .day-sheet .hoja-top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #9a9a9a;padding-bottom:1.5mm;margin-bottom:2mm}
 .day-sheet .fecha-jornada{margin:0.5mm 0 0;font-size:15px;font-weight:800}
-.day-sheet h3{margin:1.5mm 0 0.5mm;font-size:14px;font-weight:800}
-.day-sheet h4{margin:0.5mm 0;font-size:11px;font-weight:650;color:#333}
+.day-sheet h3{margin:1.5mm 0 0.5mm;font-size:14px;font-weight:800;break-after:avoid;page-break-after:avoid}
+.day-sheet h4{margin:0.5mm 0;font-size:11px;font-weight:650;color:#333;break-after:avoid;page-break-after:avoid}
 .day-sheet .visita{border:0;border-bottom:1px solid #9a9a9a;padding:1.2mm 0 1.6mm;margin:0 0 1.2mm;break-inside:avoid;page-break-inside:avoid}
 .day-sheet .dato-lista{margin:0 0 0.6mm;font-size:9pt}
 .day-sheet h2.seccion-telefonicas{break-after:avoid;page-break-after:avoid;margin:3mm 0 1mm;font-size:12pt}
@@ -796,6 +824,8 @@ body.print-borrador .coordination > *:not(.draft-sheet){display:none!important}
 .day-sheet .procs li,.day-sheet .fila-lista{display:grid;grid-template-columns:minmax(0,1fr) 28mm;column-gap:2mm;align-items:start;padding-block:1mm;line-height:1.3;box-sizing:border-box}
 .day-sheet .procs li.proc-enfatizado .texto{font-weight:800}
 .day-sheet .procs li.fila-aviso .texto{font-weight:750}
+.day-sheet .procs li.fila-aviso.aviso-calendar .etiqueta-aviso-calendar{font-size:9px;margin-right:3px}
+.day-sheet .alerta.aviso-calendar .etiqueta-aviso-calendar{font-size:9px}
 .day-sheet .procs .texto{min-width:0;overflow-wrap:anywhere;hyphens:auto}
 .day-sheet .procs .punto{margin-right:1.2mm}
 .day-sheet .hora-slot{display:flex;align-items:baseline;justify-content:flex-end;min-height:0;line-height:1.3}
@@ -830,7 +860,13 @@ body.print-borrador .coordination > *:not(.draft-sheet){display:none!important}
   body.print-caratula .topbar,body.print-caratula .page-heading,body.print-caratula .metrics,body.print-caratula .visit-list,body.print-caratula .lista-agenda,body.print-caratula .coordination,body.print-caratula .cover-sheet:not(.caratula-operativa),body.print-caratula .cover-action,body.print-caratula .agenda-acciones-barra,body.print-caratula .procedimientos-horario,body.print-caratula .acciones-medico,body.print-caratula .avisos-operativos,body.print-caratula .horarios-lectura,body.print-caratula .worksheet,body.print-caratula .hoja-agenda{display:none!important}
   body.print-caratula .lote-caratulas{display:none!important}
   body.print-caratula .detail .caratula-operativa{display:block!important;margin:0 auto}
-  body.print-caratula .detail .caratula-operativa ol.procedimientos li.proc-enfatizado{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body.print-caratula .detail .caratula-operativa ol.procedimientos li.proc-enfatizado,
+  body.print-caratula .etiqueta-aviso-calendar,
+  body.print-caratula .alerta-fci-banner.aviso-calendar,
+  body.print-caratula-lote .etiqueta-aviso-calendar,
+  body.print-caratula-lote .alerta-fci-banner.aviso-calendar,
+  body.print-jornada .etiqueta-aviso-calendar,
+  body.print-jornada .fila-aviso.aviso-calendar{print-color-adjust:exact;-webkit-print-color-adjust:exact}
   body.print-caratula-lote .topbar,body.print-caratula-lote .page-heading,body.print-caratula-lote .metrics,body.print-caratula-lote .workspace,body.print-caratula-lote .lista-agenda,body.print-caratula-lote .coordination,body.print-caratula-lote .sync-notice{display:none!important}
   body.print-caratula-lote .lote-caratulas{display:block!important}
   body.print-caratula-lote .lote-caratulas .caratula-operativa{display:block!important;margin:0 auto}

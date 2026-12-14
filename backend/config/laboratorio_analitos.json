@@ -1,0 +1,112 @@
+{
+  "_meta": {
+    "version": 1,
+    "nota": "Catálogo extensible Etapa 4A. Agregar analitos aquí sin tocar el código central. Unidades y umbrales QA son orientativos; no equivalen a criterios protocolares ni clínicos. No se convierten unidades sin equivalencia validada."
+  },
+  "analitos": {
+    "creatinina": {
+      "etiqueta": "Creatinina",
+      "aliases": ["creatinina", "creat", "creatinine", "s_creatinine"],
+      "unidades_aceptadas": ["mg/dl", "mg/dL"],
+      "unidad_preferida": "mg/dL",
+      "prioridad": 1,
+      "qa_cambio_llamativo": { "delta_abs": 0.3, "delta_pct": 25.0 }
+    },
+    "tfge": {
+      "etiqueta": "TFGe",
+      "aliases": ["tfge", "egfr", "filtrado", "tasa de filtrado glomerular"],
+      "unidades_aceptadas": ["ml/min/1.73m2", "mL/min/1.73m²", "ml/min"],
+      "unidad_preferida": "mL/min/1.73m²",
+      "prioridad": 2,
+      "qa_cambio_llamativo": { "delta_abs": 15.0, "delta_pct": 20.0 }
+    },
+    "potasio": {
+      "etiqueta": "Potasio",
+      "aliases": ["potasio", "k", "k+", "potassium"],
+      "unidades_aceptadas": ["meq/l", "mmol/l", "mEq/L", "mmol/L"],
+      "unidad_preferida": "mEq/L",
+      "prioridad": 3,
+      "qa_cambio_llamativo": { "delta_abs": 0.5, "delta_pct": 15.0 }
+    },
+    "sodio": {
+      "etiqueta": "Sodio",
+      "aliases": ["sodio", "na", "na+", "sodium"],
+      "unidades_aceptadas": ["meq/l", "mmol/l", "mEq/L", "mmol/L"],
+      "unidad_preferida": "mEq/L",
+      "prioridad": 4,
+      "qa_cambio_llamativo": { "delta_abs": 5.0, "delta_pct": 4.0 }
+    },
+    "urea": {
+      "etiqueta": "Urea",
+      "aliases": ["urea", "bun", "uremia"],
+      "unidades_aceptadas": ["mg/dl", "mg/dL"],
+      "unidad_preferida": "mg/dL",
+      "prioridad": 5,
+      "qa_cambio_llamativo": { "delta_abs": 15.0, "delta_pct": 30.0 }
+    },
+    "glucemia": {
+      "etiqueta": "Glucemia",
+      "aliases": ["glucemia", "glucosa", "glucose", "glycemia"],
+      "unidades_aceptadas": ["mg/dl", "mg/dL"],
+      "unidad_preferida": "mg/dL",
+      "prioridad": 6,
+      "qa_cambio_llamativo": { "delta_abs": 40.0, "delta_pct": 30.0 }
+    },
+    "hba1c": {
+      "etiqueta": "HbA1c",
+      "aliases": ["hba1c", "a1c", "hemoglobina glicosilada", "hb glicosilada"],
+      "unidades_aceptadas": ["%", "percent"],
+      "unidad_preferida": "%",
+      "prioridad": 7,
+      "qa_cambio_llamativo": { "delta_abs": 0.5, "delta_pct": 10.0 }
+    },
+    "hemoglobina": {
+      "etiqueta": "Hemoglobina",
+      "aliases": ["hemoglobina", "hb", "hgb", "hemoglobin"],
+      "unidades_aceptadas": ["g/dl", "g/dL"],
+      "unidad_preferida": "g/dL",
+      "prioridad": 8,
+      "qa_cambio_llamativo": { "delta_abs": 1.5, "delta_pct": 12.0 }
+    },
+    "hematocrito": {
+      "etiqueta": "Hematocrito",
+      "aliases": ["hematocrito", "hto", "hct", "hematocrit"],
+      "unidades_aceptadas": ["%", "percent"],
+      "unidad_preferida": "%",
+      "prioridad": 9,
+      "qa_cambio_llamativo": { "delta_abs": 5.0, "delta_pct": 12.0 }
+    },
+    "plaquetas": {
+      "etiqueta": "Plaquetas",
+      "aliases": ["plaquetas", "plt", "platelets", "recuento plaquetario"],
+      "unidades_aceptadas": ["10^3/ul", "10³/µL", "x10e3/ul", "/ul", "10^9/l"],
+      "unidad_preferida": "10³/µL",
+      "prioridad": 10,
+      "qa_cambio_llamativo": { "delta_abs": 50000.0, "delta_pct": 30.0 }
+    },
+    "got": {
+      "etiqueta": "GOT / AST",
+      "aliases": ["got", "ast", "asat", "transaminasa got"],
+      "unidades_aceptadas": ["u/l", "U/L", "ui/l"],
+      "unidad_preferida": "U/L",
+      "prioridad": 11,
+      "qa_cambio_llamativo": { "delta_abs": 30.0, "delta_pct": 50.0 }
+    },
+    "gpt": {
+      "etiqueta": "GPT / ALT",
+      "aliases": ["gpt", "alt", "alat", "transaminasa gpt"],
+      "unidades_aceptadas": ["u/l", "U/L", "ui/l"],
+      "unidad_preferida": "U/L",
+      "prioridad": 12,
+      "qa_cambio_llamativo": { "delta_abs": 30.0, "delta_pct": 50.0 }
+    },
+    "bilirrubina": {
+      "etiqueta": "Bilirrubina total",
+      "aliases": ["bilirrubina", "bt", "bilirubin", "bilirrubina total"],
+      "unidades_aceptadas": ["mg/dl", "mg/dL"],
+      "unidad_preferida": "mg/dL",
+      "prioridad": 13,
+      "qa_cambio_llamativo": { "delta_abs": 0.5, "delta_pct": 40.0 }
+    }
+  }
+}

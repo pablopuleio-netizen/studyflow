@@ -9,6 +9,7 @@ import { UsuariosAdmin } from './UsuariosAdmin'
 import { MiCuenta } from './MiCuenta'
 import { AtencionMedica } from './AtencionMedica'
 import { Caratulas, HojaTrabajo, HojasLista, camposHora, pieHoja, plantillaHoja, type VisitaDia } from './Caratulas'
+import { esModalidadTelefonica, resolverModalidadLista } from './modalidadOperativa'
 import { medicalListText, sanitizeMedicalText } from './medicalView.js'
 import { agruparEntradasAgenda, etiquetaBloqueJornada, hermanosJornada, idExtensionPendiente } from './jornadaVisitas'
 import { componerVistaOperativa } from './caratulaAvisos'
@@ -80,21 +81,15 @@ function formatHeading(iso: string) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-function modalidadVisible(valor: string) {
-  if (/telef/i.test(valor || '')) return 'Telefónica'
-  if (/presencial/i.test(valor || '')) return 'Presencial'
-  return 'Sin definir'
-}
-
 function esVisitaTelefonica(visita: Visit, coordination: CoordinationItem[] = []) {
   const coord = coordination.find(item => item.participant_id === visita.participant_id && item.visit === visita.visit)
-  const texto = [
-    visita.operational_modality,
-    visita.modality,
-    visita.protocol_modality,
-    coord?.operational_modality,
-  ].filter(Boolean).join(' ')
-  return /telef/i.test(texto)
+  return esModalidadTelefonica(resolverModalidadLista({
+    operational_modality: visita.operational_modality || coord?.operational_modality,
+    modality: visita.modality,
+    protocol_modality: visita.protocol_modality,
+    protocol: visita.protocol,
+    participant_name: visita.participant_name,
+  }))
 }
 
 function nombreVisible(visit: Visit, coordination: CoordinationItem[]) {
@@ -243,7 +238,13 @@ function visitasAgenda(visits: Visit[], coordination: CoordinationItem[], asigna
       visita: identidad.visita,
       participante: id || (pendienteExt ? 'ID de extensión pendiente' : 'ID sin informar'),
       nombre: nombreVisible(visit, coordination),
-      modalidad: modalidadVisible(visit.operational_modality || visit.modality || ''),
+      modalidad: resolverModalidadLista({
+        operational_modality: visit.operational_modality || coord?.operational_modality,
+        modality: visit.modality,
+        protocol_modality: visit.protocol_modality,
+        protocol: identidad.protocolo || visit.protocol,
+        participant_name: visit.participant_name || nombreVisible(visit, coordination),
+      }),
       discontinuado: /\bdiscontinuad[oa]\b/i.test([visit.visit, visit.operational_type, ...(visit.calendar_indications || [])].join(' ')),
       indicaciones: visit.calendar_indications || [],
       alertas: alertasUtiles(visit, coord),
@@ -273,6 +274,7 @@ function enriquecerVisitaLista(visita: VisitaDia, cruda: Visit | undefined, guia
     avisosCalendar,
     motivoEsquemas: guia?.motivo || visita.motivo || '',
   })
+  const cargado = guia?.cargado ?? visita.cargado
   return {
     ...visita,
     motivo: vista.motivo || undefined,
@@ -280,8 +282,17 @@ function enriquecerVisitaLista(visita: VisitaDia, cruda: Visit | undefined, guia
     items: vista.procedimientos.map(nombre => ({ nombre, condicion: '' })),
     alertas: vista.avisos,
     enfatizados: vista.enfatizados,
+    avisosEtiquetaCalendar: vista.avisosEtiquetaCalendar,
     origenOperativo: vista.origen,
-    cargado: guia?.cargado ?? visita.cargado,
+    cargado,
+    modalidad: resolverModalidadLista({
+      modality: visita.modalidad,
+      protocol: visita.protocolo,
+      participant_name: visita.nombre || cruda?.participant_name || '',
+      seccionGuia: cargado?.seccion,
+      operational_modality: cruda?.operational_modality || coord?.operational_modality,
+      protocol_modality: cruda?.protocol_modality,
+    }),
     auditoria: [visita.auditoria, guia?.auditoria].filter(Boolean).join(' '),
   }
 }
@@ -992,7 +1003,7 @@ function App() {
   const coberturaPedido = useRef(0)
   const [asignacionesDia, setAsignacionesDia] = useState<{ cita_id: string; codigo: string }[]>([])
   const [coordination, setCoordination] = useState<CoordinationItem[]>([])
-  const [lote, setLote] = useState<{ nombre: string; id: string; protocolo: string; visita: string; medico: string; procedimientos: string[]; avisos: string[]; enfatizados: string[]; origen: 'esquemas' | 'calendar' | 'vacio' }[]>([])
+  const [lote, setLote] = useState<{ nombre: string; id: string; protocolo: string; visita: string; medico: string; procedimientos: string[]; avisos: string[]; avisosEtiquetaCalendar: string[]; enfatizados: string[]; origen: 'esquemas' | 'calendar' | 'vacio' }[]>([])
   const [resumenLote, setResumenLote] = useState<{ listas: number; retests: number; otrasCal: number; detalleCal: { nombre: string; id: string; protocolo: string; visita: string; detalle: string; tipo: 'retest' | 'calendar' }[]; fuera: { nombre: string; id: string; protocolo: string; visita: string; motivo: string }[] } | null>(null)
   const loteListo = useRef(false)
   const [revealed, setRevealed] = useState<string | null>(null)
@@ -1176,7 +1187,7 @@ function App() {
   const masItems = (
     [
       { id: 'clinica' as const, label: 'Clínica', icon: true },
-      { id: 'estadisticas' as const, label: 'Estadísticas', icon: false },
+      { id: 'estadisticas' as const, label: 'Paciente 360°', icon: false },
       { id: 'auditoria' as const, label: 'Auditoría', icon: 'audit' as const },
       { id: 'ficticios' as const, label: 'Ejemplos', icon: false },
       { id: 'caratulas' as const, label: 'Carátulas', icon: false },
@@ -1439,6 +1450,7 @@ function App() {
               motivoEsquemas: guiaLista?.motivo || '',
             })
             const avisosCalLista = vistaLista.avisos
+            const etiquetarCalLista = new Set(vistaLista.avisosEtiquetaCalendar)
             const fciPendiente = consentLista.firmar.some(item => !consentimientoFirmado(horarios, v.id, item.texto))
             const alertaOperativa = fciPendiente || avisosRepLista.length > 0 || avisosCalLista.length > 0 || consentLista.revisar.length > 0
             const excepcionCal = guiaLista?.cargado?.etiqueta === 'calendar' || vistaLista.origen === 'calendar'
@@ -1448,7 +1460,7 @@ function App() {
             const visitaLista = etiquetaVisitaIdentidad(identidadLista)
             return <div key={v.id} className={`visit-card ${selected?.id === v.id ? 'selected' : ''} ${horaRec ? 'llegado' : ''} ${horaLab ? 'lab-ok' : ''} ${horaEcg ? 'ecg-ok' : ''} ${horaIwrs ? 'iwrs-ok' : ''} ${alertaOperativa ? 'fci-alerta' : ''} ${esRetestLista ? 'retest-visita' : ''}`} onClick={() => setSelected(v)}>
             <span className="visit-main" data-medical-list={medicalListText(v)}><strong>{sanitizeMedicalText(v.participant_name)}</strong><b>{identidadLista.protocolo || v.protocol}</b><small>{v.participant_id} · {sanitizeMedicalText(visitaLista || v.operational_type || '').replace(/\s*[—-]\s*pendiente de validar/gi, '')}</small>{identidadLista.referencia ? <small className="ref-calendario-lista">Calendar · {identidadLista.referencia}</small> : null}            {esRetestLista ? <small className="alerta-opcional-lista">RETEST · Laboratorio</small> : null}</span>
-            <span className="visit-meta"><em>{sanitizeMedicalText(v.physician)}</em><small>{v.operational_modality || v.modality}</small><small>{formatCivil(day)}</small>{horaRec && <small className="marca-ok">Llegó · {horaRec}</small>}{horaConsulta && <small className="marca-ok">Consulta ini · {horaConsulta}</small>}{horaConsultaFinLista && <small className="marca-ok">Consulta fin · {horaConsultaFinLista}</small>}{horaConsultaFinLista && !horaLab && <small className="marca-ok">Listo para laboratorio</small>}{esRetestLista && <small className="alerta-opcional-lista">Laboratorio · {(retestItemsLista.length ? retestItemsLista : ['RETEST']).join(', ')}</small>}{excepcionCal && !esRetestLista && <small className="alerta-opcional-lista">Según Calendar</small>}{avisosCalLista.map(aviso => <small className="alerta-fci" key={aviso}>{aviso}</small>)}{fciPendiente && consentLista.firmar.length === 0 && <small className="alerta-fci">Alerta FCI/CI</small>}{consentLista.firmar.map(item => {
+            <span className="visit-meta"><em>{sanitizeMedicalText(v.physician)}</em><small>{v.operational_modality || v.modality}</small><small>{formatCivil(day)}</small>{horaRec && <small className="marca-ok">Llegó · {horaRec}</small>}{horaConsulta && <small className="marca-ok">Consulta ini · {horaConsulta}</small>}{horaConsultaFinLista && <small className="marca-ok">Consulta fin · {horaConsultaFinLista}</small>}{horaConsultaFinLista && !horaLab && <small className="marca-ok">Listo para laboratorio</small>}{esRetestLista && <small className="alerta-opcional-lista">Laboratorio · {(retestItemsLista.length ? retestItemsLista : ['RETEST']).join(', ')}</small>}{excepcionCal && !esRetestLista && <small className="alerta-opcional-lista">Según Calendar</small>}{avisosCalLista.map(aviso => <small className={etiquetarCalLista.has(aviso) ? 'alerta-fci aviso-calendar-lista' : 'alerta-fci'} key={aviso}>{etiquetarCalLista.has(aviso) ? <><span className="etiqueta-aviso-calendar">Aviso de Calendar</span> {aviso}</> : aviso}</small>)}{fciPendiente && consentLista.firmar.length === 0 && <small className="alerta-fci">Alerta FCI/CI</small>}{consentLista.firmar.map(item => {
               const pasos = etiquetasPasosConsentimiento(item.texto)
               const horas = pasos.map(paso => horaClaveConsentimiento(horarios, v.id, paso.clave).hora)
               const titulo = tituloConsentimiento(item.texto)
@@ -1666,7 +1678,13 @@ function App() {
           <div><dt>Médico</dt><dd>{hoja.medico || ' '}</dd></div>
         </dl>
         {hoja.avisos.length > 0 && <div className="avisos-calendario-visita">
-          {hoja.avisos.map(aviso => <p className="alerta-fci-banner" key={aviso}>{aviso}</p>)}
+          {hoja.avisos.map(aviso => {
+            const etiquetar = hoja.avisosEtiquetaCalendar.includes(aviso)
+            return <p className={etiquetar ? 'alerta-fci-banner aviso-calendar' : 'alerta-fci-banner'} key={aviso}>
+              {etiquetar ? <span className="etiqueta-aviso-calendar">Aviso de Calendar</span> : null}
+              {etiquetar ? ' ' : null}{aviso}
+            </p>
+          })}
         </div>}
         {hoja.origen === 'calendar' ? <p className="sync-notice">Según Calendar · sin esquema en ESQUEMAS</p> : null}
         <ol className="procedimientos">{hoja.procedimientos.map(nombre => (
@@ -3314,7 +3332,7 @@ function prepararCaratulas(visits: Visit[], coordination: CoordinationItem[], as
     .then((filas: GuiaAplicada[]) => {
       if (!Array.isArray(filas) || filas.length !== pares.length) throw new Error('guia')
       const mapa: Record<string, GuiaAplicada> = {}
-      const hojas: { nombre: string; id: string; protocolo: string; visita: string; medico: string; procedimientos: string[]; avisos: string[]; enfatizados: string[]; origen: 'esquemas' | 'calendar' | 'vacio' }[] = []
+      const hojas: { nombre: string; id: string; protocolo: string; visita: string; medico: string; procedimientos: string[]; avisos: string[]; avisosEtiquetaCalendar: string[]; enfatizados: string[]; origen: 'esquemas' | 'calendar' | 'vacio' }[] = []
       const fuera: { nombre: string; id: string; protocolo: string; visita: string; motivo: string }[] = []
       const detalleCal: { nombre: string; id: string; protocolo: string; visita: string; detalle: string; tipo: 'retest' | 'calendar' }[] = []
       let retests = 0
@@ -3342,6 +3360,7 @@ function prepararCaratulas(visits: Visit[], coordination: CoordinationItem[], as
           medico: par.medico,
           procedimientos: vista.procedimientos,
           avisos: vista.avisos,
+          avisosEtiquetaCalendar: vista.avisosEtiquetaCalendar,
           enfatizados: vista.enfatizados,
           origen: vista.origen,
         }
@@ -3473,6 +3492,7 @@ function VisitDetail({ visit, day, asignaciones, coordination, guia, pasos, hora
   })
   const procedimientosCaratula = vistaOperativa.procedimientos
   const avisosCalendar = vistaOperativa.avisos
+  const etiquetarAvisosCalendar = new Set(vistaOperativa.avisosEtiquetaCalendar)
   const procsEnfatizados = vistaOperativa.enfatizados
   const caratulaConContenido = procedimientosCaratula.length > 0 || avisosCalendar.length > 0
   const retestItems = itemsRetestCalendario(visit, coordDetalle)
@@ -3557,7 +3577,13 @@ function VisitDetail({ visit, day, asignaciones, coordination, guia, pasos, hora
       <div><dt>Médico</dt><dd>{physician || ' '}</dd></div>
     </dl>
     {avisosCalendar.length > 0 && <div className="avisos-calendario-visita">
-      {avisosCalendar.map(aviso => <p className="alerta-fci-banner" key={aviso}>{aviso}</p>)}
+      {avisosCalendar.map(aviso => {
+        const etiquetar = etiquetarAvisosCalendar.has(aviso)
+        return <p className={etiquetar ? 'alerta-fci-banner aviso-calendar' : 'alerta-fci-banner'} key={aviso}>
+          {etiquetar ? <span className="etiqueta-aviso-calendar">Aviso de Calendar</span> : null}
+          {etiquetar ? ' ' : null}{aviso}
+        </p>
+      })}
     </div>}
     {esRetest && <div className="retest-detalle agenda-retest">
       <p className="retest-titulo">RETEST · Laboratorio · visita no programada</p>

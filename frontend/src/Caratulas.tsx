@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { filtrarAvisosCaratula } from './caratulaAvisos'
+import { esModalidadTelefonica, resolverModalidadLista } from './modalidadOperativa'
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
@@ -172,7 +173,7 @@ function agrupar(filas: Procedimiento[]) {
   return grupos
 }
 
-export type VisitaDia = { citaId?: string; medico: string; protocolo: string; visita: string; participante: string; nombre?: string; modalidad?: string; telefono?: string; remis?: string; nacimiento?: string; discontinuado?: boolean; indicaciones: string[]; alertas: string[]; horarioCalendario: string; procedimientos?: string[]; items?: { nombre: string; condicion: string }[]; enfatizados?: string[]; origenOperativo?: 'esquemas' | 'calendar' | 'vacio'; motivo?: string; motivoCita?: string; referenciaCalendario?: string; auditoria?: string; aviso?: string; jornadaId?: string; jornadaOrden?: number; jornadaBloque?: string; cargado?: { etiqueta: string; enlace: string; seccion: string; version: string; modificado?: string } | null }
+export type VisitaDia = { citaId?: string; medico: string; protocolo: string; visita: string; participante: string; nombre?: string; modalidad?: string; telefono?: string; remis?: string; nacimiento?: string; discontinuado?: boolean; indicaciones: string[]; alertas: string[]; horarioCalendario: string; procedimientos?: string[]; items?: { nombre: string; condicion: string }[]; enfatizados?: string[]; avisosEtiquetaCalendar?: string[]; origenOperativo?: 'esquemas' | 'calendar' | 'vacio'; motivo?: string; motivoCita?: string; referenciaCalendario?: string; auditoria?: string; aviso?: string; jornadaId?: string; jornadaOrden?: number; jornadaBloque?: string; cargado?: { etiqueta: string; enlace: string; seccion: string; version: string; modificado?: string } | null }
 
 const JORNADA: VisitaDia[] = [
   { medico: 'Médico ficticio B', protocolo: 'J2A-MC-GZVA', visita: 'V2', participante: 'FICTICIO-010', indicaciones: [], alertas: [], horarioCalendario: '11:00' },
@@ -198,7 +199,12 @@ function ordenVisita(visita: string) {
 }
 
 function esTelefonica(visita: VisitaDia) {
-  return /telef/i.test(`${visita.modalidad || ''} ${visita.visita}`)
+  return esModalidadTelefonica(resolverModalidadLista({
+    modality: visita.modalidad,
+    protocol: visita.protocolo,
+    participant_name: visita.nombre || '',
+    seccionGuia: visita.cargado?.seccion,
+  }))
 }
 
 function compararJornada(a: VisitaDia, b: VisitaDia) {
@@ -283,8 +289,13 @@ function itemsVisita(visita: VisitaDia, procedimientos: string[]) {
 
 function avisosEstado(visita: VisitaDia) {
   const avisos: string[] = []
-  const modalidad = `${visita.modalidad || ''} ${visita.cargado?.seccion || ''}`
-  if (/telef[oó]nic/i.test(modalidad)) avisos.push('Visita telefónica')
+  const modalidad = resolverModalidadLista({
+    modality: visita.modalidad,
+    protocol: visita.protocolo,
+    participant_name: visita.nombre || '',
+    seccionGuia: visita.cargado?.seccion,
+  })
+  if (esModalidadTelefonica(modalidad)) avisos.push('Visita telefónica')
   if (visita.discontinuado) avisos.push('Discontinuado')
   return avisos
 }
@@ -299,7 +310,8 @@ function altoConMargen(nodo: Element) {
   return nodo.getBoundingClientRect().height + parseFloat(estilo.marginTop) + parseFloat(estilo.marginBottom)
 }
 
-function partirMedido(filas: VisitaDia[], medico: Record<string, number>, protocolo: Record<string, number>, visita: number[], util: number) {
+/** Pagina por espacio útil. El encabezado de protocolo (y médico/sección) viaja con la primera visita: si no entra el bloque, pasa entero a la hoja siguiente. Sin salto forzado al terminar un protocolo. */
+export function partirMedido(filas: VisitaDia[], medico: Record<string, number>, protocolo: Record<string, number>, visita: number[], util: number) {
   const paginas: VisitaDia[][] = []
   let pagina: VisitaDia[] = []
   let usado = 0
@@ -307,19 +319,12 @@ function partirMedido(filas: VisitaDia[], medico: Record<string, number>, protoc
     const actual = filas[indice]
     const previa = enBlanco ? undefined : pagina[pagina.length - 1]
     const seccion = esTelefonica(actual) && (!previa || !esTelefonica(previa)) ? medico['Telefónicas'] || 0 : 0
-    const encabezadoMedico = !previa || previa.medico !== actual.medico ? medico[actual.medico] || 0 : 0
-    const encabezadoProtocolo = !previa || previa.medico !== actual.medico || previa.protocolo !== actual.protocolo ? protocolo[actual.protocolo] || 0 : 0
+    const encabezadoMedico = !previa || previa.medico !== actual.medico || (esTelefonica(actual) !== esTelefonica(previa || actual)) ? medico[actual.medico] || 0 : 0
+    const encabezadoProtocolo = !previa || previa.medico !== actual.medico || previa.protocolo !== actual.protocolo || (esTelefonica(actual) !== esTelefonica(previa || actual)) ? protocolo[actual.protocolo] || 0 : 0
     return seccion + encabezadoMedico + encabezadoProtocolo + (visita[indice] || 0)
   }
   for (let indice = 0; indice < filas.length; indice += 1) {
     const actual = filas[indice]
-    const previa = pagina[pagina.length - 1]
-    const cambiaMedico = pagina.length > 0 && previa.medico !== actual.medico && !(esTelefonica(actual) && esTelefonica(previa))
-    if (cambiaMedico) {
-      paginas.push(pagina)
-      pagina = []
-      usado = 0
-    }
     if (pagina.length && usado + costo(indice, false) > util) {
       paginas.push(pagina)
       pagina = []
@@ -416,12 +421,18 @@ export function HojasLista({ visitas, procedimientos, fecha }: { visitas: Visita
 }
 
 function metaOperativa(visita: VisitaDia) {
+  const modalidad = resolverModalidadLista({
+    modality: visita.modalidad,
+    protocol: visita.protocolo,
+    participant_name: visita.nombre || '',
+    seccionGuia: visita.cargado?.seccion,
+  })
   const partes = [
     visita.participante || 'sin ID',
     visita.visita || '',
     visita.motivoCita || '',
     visita.aviso || '',
-    visita.modalidad ? `Modalidad ${visita.modalidad}` : '',
+    `Modalidad ${modalidad}`,
     visita.telefono ? `Tel. ${visita.telefono}` : '',
     visita.remis ? `Remís ${visita.remis}` : '',
   ].map(item => item.trim()).filter(Boolean)
@@ -432,10 +443,20 @@ function CuerpoVisita({ visita, procedimientos, jornadaAgrupada = false }: { vis
   const items = itemsVisita(visita, procedimientos)
   const nombres = items.map(item => item.nombre)
   const filtrado = visita.enfatizados
-    ? { avisos: visita.alertas || [], enfatizados: visita.enfatizados }
-    : filtrarAvisosCaratula(nombres, visita.alertas)
+    ? {
+      avisos: visita.alertas || [],
+      enfatizados: visita.enfatizados,
+      avisosEtiquetaCalendar: visita.avisosEtiquetaCalendar || [],
+    }
+    : filtrarAvisosCaratula(nombres, visita.alertas, {
+      enfatizarCoincidencias: visita.origenOperativo === 'calendar',
+    })
   const hayProcedimientos = items.length > 0
-  const avisosFila = filtrado.avisos.map(alerta => (alerta.startsWith('Remis') ? `Horario del remis: ${alerta.replace(/^Remis\s*/, '')}` : alerta))
+  const etiquetarCalendar = new Set(filtrado.avisosEtiquetaCalendar)
+  const avisosFila = filtrado.avisos.map(alerta => ({
+    original: alerta,
+    texto: alerta.startsWith('Remis') ? `Horario del remis: ${alerta.replace(/^Remis\s*/, '')}` : alerta,
+  }))
   return <article className={`visita${jornadaAgrupada ? ' visita-jornada-bloque' : ''}${visita.origenOperativo === 'calendar' ? ' visita-calendar' : ''}`}>
     <header className="visita-cab">
       <p className="visita-nombre">
@@ -460,12 +481,25 @@ function CuerpoVisita({ visita, procedimientos, jornadaAgrupada = false }: { vis
         <span className="texto"><span className="punto">·</span>Procedimientos de Drive sin cargar</span>
         <span className="hora-slot" aria-hidden="true" />
       </li>}
-      {avisosFila.map(alerta => <li className="fila-aviso" key={alerta}>
-        <span className="texto"><span className="punto">·</span>{alerta}</span>
-        <span className="hora-slot" aria-hidden="true" />
-      </li>)}
+      {avisosFila.map(alerta => {
+        const etiquetar = etiquetarCalendar.has(alerta.original)
+        return <li className={etiquetar ? 'fila-aviso aviso-calendar' : 'fila-aviso'} key={alerta.texto}>
+          <span className="texto">
+            <span className="punto">·</span>
+            {etiquetar ? <span className="etiqueta-aviso-calendar">Aviso de Calendar</span> : null}
+            {etiquetar ? ' ' : null}{alerta.texto}
+          </span>
+          <span className="hora-slot" aria-hidden="true" />
+        </li>
+      })}
     </ul>}
-    {visita.motivo && !hayProcedimientos && avisosFila.map(alerta => <p className="alerta fila-lista" key={alerta}>{alerta}</p>)}
+    {visita.motivo && !hayProcedimientos && avisosFila.map(alerta => {
+      const etiquetar = etiquetarCalendar.has(alerta.original)
+      return <p className={etiquetar ? 'alerta fila-lista aviso-calendar' : 'alerta fila-lista'} key={alerta.texto}>
+        {etiquetar ? <span className="etiqueta-aviso-calendar">Aviso de Calendar</span> : null}
+        {etiquetar ? ' ' : null}{alerta.texto}
+      </p>
+    })}
     {visita.cargado && visita.cargado.etiqueta !== 'calendar' && <p className="origen-drive"><a href={visita.cargado.enlace}>Drive</a> · {etiquetaSeccion(visita.cargado.seccion)} · {fechaCorta(visita.cargado.modificado)}</p>}
     <p className="notas"><span>Notas</span></p>
   </article>

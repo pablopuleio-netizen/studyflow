@@ -90,6 +90,14 @@ def test_telephone_marker_and_remis_do_not_become_in_person():
     assert any("no hay matriz validada" in alert for alert in visit.alertas)
 
 
+def test_telefonica_pegada_al_protocolo_al_inicio_del_titulo():
+    visit = normalize_event(_event("cal-ambition", "AMBITION", "TELEFONICAAMBITION BUCCERI JORGE V7 108010"))
+    assert visit.modalidad_operativa == "Telefónica"
+    assert "TELEFONICAAMBITION" in visit.nombre.upper()
+    spaced = normalize_event(_event("cal-ambition", "AMBITION", "TELEFÓNICA AMBITION BUCCERI JORGE V7"))
+    assert spaced.modalidad_operativa == "Telefónica"
+
+
 def test_operational_words_do_not_create_procedures():
     visit = normalize_event(
         _event(

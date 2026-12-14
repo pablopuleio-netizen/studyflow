@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Paciente 360° · Laboratorio (Etapa 4A QA)</title>
+  <style>
+    body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; background: #f4f7fb; color: #16324f; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 20px; }
+    .eyebrow { font-size: 11px; letter-spacing: .08em; color: #5a6d82; margin: 0; }
+    h1 { margin: 4px 0 8px; font-size: 24px; }
+    .sub { color: #5a6d82; margin: 0 0 16px; }
+    .panel { background: #fff; border: 1px solid #e1e8f0; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .card { border: 1px solid #d7e0ea; border-radius: 12px; padding: 10px 12px; }
+    .card.active { border-color: #1680e9; box-shadow: inset 0 0 0 1px #1680e9; }
+    .label { font-size: 12px; font-weight: 700; color: #4a617a; }
+    .valor { font-size: 22px; font-weight: 800; margin: 4px 0; }
+    .meta, .fecha { font-size: 11px; color: #5a6d82; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #eef2f6; padding: 8px; text-align: left; }
+    .muted { color: #6b7c91; font-size: 12px; }
+    svg { width: 100%; background: #f8fafc; border-radius: 8px; }
+    ul.notes { font-size: 12px; color: #6b7c91; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="eyebrow">PACIENTE 360° · ETAPA 4A QA SINTÉTICO</p>
+    <h1 id="titulo">DEMO-360</h1>
+    <p class="sub" id="proto"></p>
+    <section class="panel" id="lab">
+      <h2>Laboratorio</h2>
+      <div class="cards" id="cards"></div>
+      <h3 id="serie-titulo"></h3>
+      <div id="chart"></div>
+      <p id="deltas" class="muted"></p>
+      <table>
+        <thead>
+          <tr><th>Visita</th><th>Fecha</th><th>Parámetro</th><th>Valor</th><th>Ref.</th><th>Flags</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <ul class="notes" id="notes"></ul>
+    </section>
+  </div>
+  <script>
+    async function main() {
+      const res = await fetch('./_lab360_demo.json');
+      const lab = await res.json();
+      document.getElementById('titulo').textContent = lab.participante;
+      document.getElementById('proto').textContent = lab.protocolo;
+      const con = lab.tarjetas.filter(t => t.ultimo);
+      const cards = document.getElementById('cards');
+      let activo = con[0]?.id;
+      function render() {
+        cards.innerHTML = '';
+        con.forEach(t => {
+          const el = document.createElement('div');
+          el.className = 'card' + (t.id === activo ? ' active' : '');
+          el.innerHTML = `<div class="label">${t.etiqueta}</div>
+            <div class="valor">${t.ultimo?.valor ?? '—'}${t.ultimo?.unidad ? ' <small>'+t.ultimo.unidad+'</small>' : ''}</div>
+            <div class="meta">vs basal ${fmt(t.delta_basal)} · vs ant. ${fmt(t.delta_anterior)}</div>
+            <div class="fecha">${t.ultimo?.fecha || '—'} · ref ${t.ultimo?.ref_min ?? '—'}–${t.ultimo?.ref_max ?? '—'}</div>`;
+          el.onclick = () => { activo = t.id; render(); };
+          cards.appendChild(el);
+        });
+        const serie = lab.series[activo];
+        document.getElementById('serie-titulo').textContent = serie?.etiqueta || activo;
+        document.getElementById('deltas').textContent =
+          `Basal: ${serie?.basal?.valor ?? '—'} · Δ basal ${fmt(serie?.ultimo?.delta_basal)} · Δ anterior ${fmt(serie?.ultimo?.delta_anterior)}`;
+        draw(serie?.puntos || []);
+        const tb = document.getElementById('tbody');
+        tb.innerHTML = '';
+        lab.historico.filter(r => r.parametro_codigo === activo).forEach(r => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${r.visita}${r.es_basal ? ' · basal' : ''}</td><td>${r.resultado_en || '—'}</td>
+            <td>${r.parametro_original}</td><td>${r.valor}${r.unidad_original ? ' '+r.unidad_original : ''}</td>
+            <td>${r.ref_min ?? '—'}–${r.ref_max ?? '—'}</td>
+            <td>${r.fuera_de_rango_referencia ? 'fuera ref ' : ''}${r.anormal_informado ? 'anormal ' : ''}${r.cs_ncs || ''}</td>`;
+          tb.appendChild(tr);
+        });
+      }
+      function fmt(d) {
+        if (!d || d.absoluto == null) return '—';
+        const pct = d.porcentual == null ? '' : ` (${d.porcentual > 0 ? '+' : ''}${d.porcentual}%)`;
+        return `${d.absoluto > 0 ? '+' : ''}${d.absoluto}${pct}`;
+      }
+      function draw(puntos) {
+        const nums = puntos.map(p => p.valor_numerico).filter(n => n != null);
+        const box = document.getElementById('chart');
+        if (!nums.length) { box.innerHTML = '<p class="muted">Sin serie</p>'; return; }
+        const w = 560, h = 160, pad = 16;
+        const min = Math.min(...nums), max = Math.max(...nums), span = max - min || 1;
+        const pts = puntos.map((p, i) => {
+          if (p.valor_numerico == null) return null;
+          const x = pad + (i * (w - 2 * pad)) / Math.max(puntos.length - 1, 1);
+          const y = h - pad - ((p.valor_numerico - min) / span) * (h - 2 * pad);
+          return { x, y, basal: p.es_basal };
+        }).filter(Boolean);
+        const poly = pts.map(p => `${p.x},${p.y}`).join(' ');
+        box.innerHTML = `<svg viewBox="0 0 ${w} ${h}"><polyline points="${poly}" fill="none" stroke="#1680e9" stroke-width="2.5"/>
+          ${pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="${p.basal ? 5 : 3.5}" fill="${p.basal ? '#0b5cab' : '#1680e9'}"/>`).join('')}</svg>`;
+      }
+      document.getElementById('notes').innerHTML = (lab.limitaciones || []).map(n => `<li>${n}</li>`).join('');
+      render();
+    }
+    main();
+  </script>
+</body>
+</html>

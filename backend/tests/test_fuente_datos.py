@@ -40,13 +40,16 @@ def test_estadisticas_excluyen_demo_por_defecto():
     assert fuentes["J2A-MC-GZVA-82687-99999"] == "alpha"
     assert fuentes["DEMO-360"] == "demo"
 
-    lista = listado_pacientes(session, centro)
+    assert listado_pacientes(session, centro)["total"] == 0
+    lista = listado_pacientes(session, centro, q="82687")
     assert lista["total"] == 1
     assert lista["pacientes"][0]["participante"] == "J2A-MC-GZVA-82687-99999"
     assert "demo" not in lista["fuentes"]
 
-    lista_all = listado_pacientes(session, centro, incluir_no_clinicos=True)
-    assert lista_all["total"] == 2
+    lista_all = listado_pacientes(session, centro, q="360", incluir_no_clinicos=True)
+    assert lista_all["total"] >= 1
+    lista_demo = listado_pacientes(session, centro, q="DEMO-360", incluir_no_clinicos=True)
+    assert any(p["participante"] == "DEMO-360" for p in lista_demo["pacientes"])
 
     cob = cobertura(session, centro)
     assert cob["resumen"]["pacientes"] == 1
