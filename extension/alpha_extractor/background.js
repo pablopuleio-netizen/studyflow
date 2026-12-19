@@ -338,7 +338,22 @@ async function correrSincronizacion(opts) {
         protocolos_pendientes: protocolosAlpha.filter((id) => !protocolosHechos.has(id)),
       });
     } else {
-      protocolosAlpha = [String(trabajo.protocolo_alpha_id || trabajo.protocolo || '28')];
+      let codigoTrabajo = String(trabajo.protocolo_alpha_id || trabajo.protocolo || '');
+      if (!/^\d+$/.test(codigoTrabajo)) {
+        const cat = await getJson(
+          destino + '/api/clinical/sincronizacion/catalogo?q=' + encodeURIComponent(trabajo.protocolo || codigoTrabajo),
+          headers
+        );
+        const lista = (cat.data && cat.data.protocolos) || [];
+        const q = String(trabajo.protocolo || codigoTrabajo).toLowerCase();
+        const hit = lista.find((p) => {
+          const codigo = String(p.codigo || '').toLowerCase();
+          const etiqueta = String(p.etiqueta || '').toLowerCase();
+          return codigo === q || etiqueta === q || etiqueta.includes(q) || String(p.alpha_id) === codigoTrabajo;
+        });
+        if (hit && /^\d+$/.test(String(hit.alpha_id || ''))) codigoTrabajo = String(hit.alpha_id);
+      }
+      protocolosAlpha = [codigoTrabajo || '28'];
       acumulado.protocolosTotales = 1;
       await postProgreso(destino, headers, trabajo.id, { protocolos_totales: 1 });
     }

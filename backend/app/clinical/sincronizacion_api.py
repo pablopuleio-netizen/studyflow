@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 
 from .contexto import ContextoCentro, contexto_centro, contexto_extension, sesion_clinica
 from .database import fijar_centro
+from .catalogo_alpha import buscar as buscar_catalogo
+from .estadisticas import enriquecer_catalogo
 from .inventario_alpha import cobertura_vs_inventario, registrar_inventario, ultimo_inventario
 from . import sincronizacion as sync
 
@@ -13,6 +15,18 @@ router = APIRouter(prefix="/api/clinical/sincronizacion", tags=["sincronizacion"
 
 def _centro(session: Session, ctx: ContextoCentro) -> None:
     fijar_centro(session, ctx.centro_id)
+
+
+@router.get("/catalogo")
+def get_catalogo(
+    q: str = "",
+    session: Session = Depends(sesion_clinica),
+    ctx: ContextoCentro = Depends(contexto_extension),
+):
+    """Protocolos ya descargados de Alpha. La extensión resuelve el id sin listar todo el centro."""
+    _centro(session, ctx)
+    protocolos = enriquecer_catalogo(session, ctx.centro_id, buscar_catalogo(session, ctx.centro_id, q))
+    return {"q": q or None, "protocolos": protocolos, "total": len(protocolos)}
 
 
 @router.post("/inventario")

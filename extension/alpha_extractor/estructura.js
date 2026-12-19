@@ -13,10 +13,11 @@ function tokenAlpha() {
   for (const store of [localStorage, sessionStorage]) {
     for (let i = 0; i < store.length; i++) {
       const key = store.key(i);
-      if (!key || !key.includes('user:')) continue;
+      if (!key) continue;
       try {
         const objeto = JSON.parse(store.getItem(key));
-        if (objeto && objeto.access_token) return objeto.access_token;
+        const token = objeto && (objeto.access_token || objeto.accessToken);
+        if (typeof token === 'string' && token.length > 20) return token;
       } catch (error) {}
     }
   }

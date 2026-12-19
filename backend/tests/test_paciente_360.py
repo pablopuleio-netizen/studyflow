@@ -47,7 +47,8 @@ def test_listado_y_ficha_con_muchas_visitas_y_basal():
         )
     importar_capturas(session, centro, paquetes)
 
-    assert listado_pacientes(session, centro, protocolo="GZVA")["total"] == 0
+    assert listado_pacientes(session, centro)["total"] == 0
+    assert listado_pacientes(session, centro, protocolo="GZVA")["total"] == 1
     lista = listado_pacientes(session, centro, protocolo="GZVA", q="STATS-001")
     assert lista["total"] == 1
     row = lista["pacientes"][0]
@@ -185,3 +186,72 @@ def test_una_visita_parcial_y_correccion():
     assert ficha2["timeline"][0]["captura"] == "completa"
     pas = next(t for t in ficha2["tarjetas"] if t["id"] == "pa_sistolica")
     assert pas["ultimo"]["valor"] == "124"
+
+
+def test_busqueda_usa_catalogo_del_protocolo():
+    from app.clinical.catalogo_alpha import buscar
+
+    session, centro = _centro("C-360CAT")
+    yqaa = _pkg("V1", "1", "2026-01-07", "80", "120", protocolo="YQAA", participante="YQ-1")
+    yqaa["protocolo_alpha_id"] = "35"
+    yqaa["protocolo_etiqueta_alpha"] = "J7C-MC-YQAA"
+    otro = _pkg("V1", "9", "2026-01-08", "70", "110", protocolo="OTRO", participante="OT-9")
+    importar_capturas(session, centro, [yqaa, otro])
+
+    hits = buscar(session, centro, "J7C-MC-YQAA")
+    assert hits and hits[0]["alpha_id"] == "35"
+    assert hits[0]["codigo"] == "YQAA"
+    assert hits[0]["etiqueta"] == "J7C-MC-YQAA"
+    lista = listado_pacientes(session, centro, q="YQAA")
+    assert [p["participante"] for p in lista["pacientes"]] == ["YQ-1"]
+    assert lista["pacientes"][0]["protocolo"] == "YQAA"
+
+
+def test_listado_muestra_el_nombre_si_el_id_lo_trae(monkeypatch):
+    def indice(*, permitir_red=False):
+        return {"20002": "Perez Ana"}, {"perez ana": {"20002"}}
+
+    monkeypatch.setattr("app.clinical.estadisticas._nombres_screening", indice)
+    session, centro = _centro("C-360NOM2")
+    importar_capturas(session, centro, [
+        _pkg("V1", "1", "2026-03-01", "80", "120", protocolo="NOM", participante="PROTO-10001-20002"),
+        _pkg("V1", "2", "2026-03-01", "70", "110", protocolo="NOM", participante="PROTO-10001-30003"),
+    ])
+    lista = listado_pacientes(session, centro, protocolo="NOM")
+    por_id = {fila["participante"]: fila["nombre"] for fila in lista["pacientes"]}
+    assert por_id["PROTO-10001-20002"] == "Perez Ana"
+    assert por_id["PROTO-10001-30003"] is None
+    buscada = listado_pacientes(session, centro, q="Perez")
+    assert [fila["participante"] for fila in buscada["pacientes"]] == ["PROTO-10001-20002"]
+
+
+def test_cola_del_id_trae_nombre_y_protocolo(monkeypatch):
+    from app.clinical.estadisticas import enriquecer_catalogo
+
+    def indice(*, permitir_red=False):
+        return {"arg001-005": "Perez Ana"}, {}, {"arg001-005": "BI 1378-0023"}
+
+    monkeypatch.setattr("app.clinical.estadisticas._nombres_screening", indice)
+    session, centro = _centro("C-360BI")
+    importar_capturas(session, centro, [
+        _pkg("V1", "1", "2026-03-09", "80", "120", protocolo="16", participante="1378-0023-ARG001-005"),
+    ])
+    lista = listado_pacientes(session, centro, protocolo="16")
+    assert lista["pacientes"][0]["nombre"] == "Perez Ana"
+    catalogo = enriquecer_catalogo(session, centro, [{"codigo": "16", "etiqueta": "Boehringer Ingelheim"}])
+    assert catalogo[0]["nombre_completo"] == "BI 1378-0023"
+
+
+def test_catalogo_nombra_el_numero_de_alpha():
+    from app.clinical.catalogo_alpha import buscar, registrar
+
+    session, centro = _centro("C-360NOM")
+    fila = _pkg("V1", "1", "2026-02-01", "80", "120", protocolo="20", participante="P-20")
+    fila["protocolo_alpha_id"] = "20"
+    fila["protocolo_etiqueta_alpha"] = "J2O-MC-EKBG"
+    importar_capturas(session, centro, [fila])
+    registrar(session, centro, codigo="20", alpha_id="20", etiqueta="20")
+
+    hits = buscar(session, centro, "J2O")
+    assert hits and hits[0]["codigo"] == "20"
+    assert hits[0]["etiqueta"] == "J2O-MC-EKBG"

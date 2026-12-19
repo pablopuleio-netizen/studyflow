@@ -700,6 +700,7 @@ def importar_capturas(session: Session, centro_id: int, paquetes: list[dict], ah
     sin_cambio = 0
     conflictos = 0
     mapas_por_protocolo: dict[str, list[dict]] = {}
+    catalogo_lote: dict[str, dict] = {}
     for paquete in paquetes:
         protocolo_alpha = str(paquete.get("protocolo_alpha_id") or "").strip()
         protocolo_recibido = str(paquete.get("protocolo") or "").strip()
@@ -718,6 +719,12 @@ def importar_capturas(session: Session, centro_id: int, paquetes: list[dict], ah
             etiqueta_alpha = protocolo_recibido
         if not etiqueta_alpha:
             etiqueta_alpha = identidad.etiqueta_recibida if identidad.etiqueta_recibida != protocolo else ""
+        if protocolo_alpha.isdigit():
+            codigo_cat = protocolo_recibido if protocolo_recibido and not protocolo_recibido.isdigit() else protocolo
+            catalogo_lote[protocolo_alpha] = {
+                "codigo": codigo_cat,
+                "etiqueta": etiqueta_alpha or codigo_cat,
+            }
         fecha = date.fromisoformat(paquete["fecha"]) if paquete.get("fecha") else None
         basal = paquete.get("basal") is True
         rol = _rol_visita(paquete, basal)
@@ -877,6 +884,18 @@ def importar_capturas(session: Session, centro_id: int, paquetes: list[dict], ah
             # No reescribir origen_id de filas legacy (evita colisión con gemelas alias).
             if not via_referencia and fila.origen_id not in candidatos:
                 fila.origen_id = origen_canon
+    if catalogo_lote:
+        from .catalogo_alpha import registrar as registrar_catalogo
+
+        for alpha_id, item in catalogo_lote.items():
+            registrar_catalogo(
+                session,
+                centro_id,
+                codigo=item["codigo"],
+                alpha_id=alpha_id,
+                etiqueta=item["etiqueta"],
+                ahora=ahora,
+            )
     session.flush()
     return {
         "creados": creados,

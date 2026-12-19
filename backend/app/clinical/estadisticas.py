@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import time
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .auditoria_clinica import hallazgos as hallazgos_clinicos
+from .catalogo_alpha import buscar as buscar_catalogo
 from .historico import cobertura, consultar, opciones
 from .laboratorio_resultados import paciente_laboratorio
-from .models import MedicionHistorica
+from .models import HallazgoClinico, MedicionHistorica
 from .fuente_datos import filtro_fuentes_clinicas
 from .protocolo_identidad import (
     dedupe_mediciones_lectura,
@@ -48,29 +51,199 @@ def _numero(valor) -> float | None:
         return None
 
 
-def _nombres_screening() -> tuple[dict[str, str], dict[str, set[str]]]:
-    """Best-effort: mapa id→nombre (único) e índice nombre→ids para búsqueda."""
+_NOMBRES_CACHE: tuple[float, dict[str, str], dict[str, set[str]], dict[str, str]] | None = None
+_NOMBRES_TTL_S = 600
+
+
+def _nombres_screening(*, permitir_red: bool = False) -> tuple[dict[str, str], dict[str, set[str]], dict[str, str]]:
+    """Nombres de Screening. La búsqueda usa la copia local; la ficha puede refrescar Drive."""
+    global _NOMBRES_CACHE
+    ahora = time.monotonic()
+    if _NOMBRES_CACHE and ahora - _NOMBRES_CACHE[0] < _NOMBRES_TTL_S:
+        return _NOMBRES_CACHE[1], _NOMBRES_CACHE[2], _NOMBRES_CACHE[3]
     por_id: dict[str, str] = {}
     por_nombre: dict[str, set[str]] = defaultdict(set)
+    copia: dict = {}
     try:
         from . import screening
 
-        copia = screening.leer()
+        if screening.CACHE.is_file():
+            edad = time.time() - screening.CACHE.stat().st_mtime
+            if not permitir_red or edad < _NOMBRES_TTL_S:
+                copia = json.loads(screening.CACHE.read_text(encoding="utf-8"))
+        if not copia and permitir_red:
+            copia = screening.leer()
     except Exception:
-        return {}, {}
+        copia = {}
     candidatos: dict[str, list[str]] = defaultdict(list)
+    hojas_vistas: dict[str, list[str]] = defaultdict(list)
     for fila in copia.get("filas") or []:
         part = str(fila.get("participante") or "").strip()
         nombre = str(fila.get("nombre") or "").strip()
-        if not part or not nombre:
+        hoja = " ".join(str(fila.get("hoja") or "").split())
+        if not part or not nombre or nombre.casefold() in {"no informado", "sin nombre"}:
             continue
         candidatos[part.casefold()].append(nombre)
+        if hoja:
+            hojas_vistas[part.casefold()].append(hoja)
         por_nombre[nombre.casefold()].add(part)
+    hojas: dict[str, str] = {}
     for clave, nombres in candidatos.items():
         unicos = list(dict.fromkeys(nombres))
         if len(unicos) == 1:
             por_id[clave] = unicos[0]
-    return por_id, por_nombre
+            hojas_unicas = list(dict.fromkeys(hojas_vistas.get(clave) or []))
+            if len(hojas_unicas) == 1:
+                hojas[clave] = hojas_unicas[0]
+    for clave, (nombre, protocolo) in _nombres_calendario().items():
+        if clave not in por_id:
+            por_id[clave] = nombre
+            por_nombre[nombre.casefold()].add(clave)
+            if protocolo and clave not in hojas:
+                hojas[clave] = protocolo
+    _NOMBRES_CACHE = (ahora, por_id, por_nombre, hojas)
+    return por_id, por_nombre, hojas
+
+
+def _nombres_calendario() -> dict[str, tuple[str, str]]:
+    """Nombres ya leídos en la agenda local. No abre Calendar ni trae teléfono ni dirección."""
+    from . import screening
+
+    agenda = screening.CACHE.parent.parent / "agenda"
+    if not agenda.is_dir():
+        return {}
+    destino: dict[str, tuple[str, str]] = {}
+    conflictos: set[str] = set()
+    for path in agenda.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for clave_lista in ("visits", "coordination"):
+            for item in data.get(clave_lista) or []:
+                if not isinstance(item, dict):
+                    continue
+                pid = str(item.get("participant_id") or "").strip().casefold()
+                nombre = " ".join(str(item.get("participant_name") or "").split())
+                protocolo = " ".join(str(item.get("protocol") or "").split())
+                if not pid or nombre.casefold() in {"", "no informado", "sin nombre"} or pid in conflictos:
+                    continue
+                previo = destino.get(pid)
+                if previo and previo[0].casefold() != nombre.casefold():
+                    destino.pop(pid, None)
+                    conflictos.add(pid)
+                    continue
+                destino[pid] = (nombre, protocolo)
+    return destino
+
+
+def _indice_nombres(*, permitir_red: bool = False) -> tuple[dict[str, str], dict[str, str]]:
+    indice = _nombres_screening(permitir_red=permitir_red)
+    por_id = indice[0] if indice else {}
+    hojas = indice[2] if len(indice) > 2 else {}
+    return por_id, hojas
+
+
+def _claves_participante(participante: str) -> list[str]:
+    clave = (participante or "").strip()
+    if not clave:
+        return []
+    claves: list[str] = []
+
+    def agregar(valor: str) -> None:
+        cf = valor.strip().casefold()
+        if cf and cf not in claves:
+            claves.append(cf)
+
+    agregar(clave)
+    partes = [parte for parte in clave.replace("_", "-").split("-") if parte]
+    for parte in partes:
+        if len(parte) >= 5:
+            agregar(parte)
+    for inicio in range(1, len(partes)):
+        cola = "-".join(partes[inicio:])
+        if sum(ch.isalnum() for ch in cola) >= 6:
+            agregar(cola)
+    return claves
+
+
+def _resolver_nombre(participante: str, por_id: dict[str, str], hojas: dict[str, str] | None = None) -> tuple[str | None, str]:
+    """Nombre de Screening y hoja del protocolo. Solo si hay una sola persona posible."""
+    hojas = hojas or {}
+    if not (participante or "").strip() or not por_id:
+        return None, ""
+    hallados: list[tuple[str, str]] = []
+    vistos: set[str] = set()
+
+    def sumar(clave: str) -> None:
+        nombre = por_id.get(clave)
+        if not nombre or nombre.casefold() in vistos:
+            return
+        vistos.add(nombre.casefold())
+        hallados.append((nombre, hojas.get(clave, "")))
+
+    for clave in _claves_participante(participante):
+        sumar(clave)
+    if len(hallados) == 1:
+        return hallados[0]
+    return None, ""
+
+
+def _nombre_participante(participante: str, por_id: dict[str, str], hojas: dict[str, str] | None = None) -> str | None:
+    nombre, _ = _resolver_nombre(participante, por_id, hojas)
+    return nombre
+
+
+def nombres_protocolo(session: Session, centro_id: int) -> dict[str, str]:
+    """Hoja de Screening que nombra el protocolo, cuando los IDs coinciden."""
+    por_id, hojas = _indice_nombres(permitir_red=False)
+    if not por_id:
+        return {}
+    filas = session.execute(
+        select(MedicionHistorica.protocolo, MedicionHistorica.participante)
+        .where(MedicionHistorica.centro_id == centro_id)
+        .distinct()
+    )
+    votos: dict[str, dict[str, int]] = defaultdict(dict)
+    for protocolo, participante in filas:
+        _, hoja = _resolver_nombre(str(participante or ""), por_id, hojas)
+        if not hoja:
+            continue
+        clave = str(protocolo or "").strip().casefold()
+        votos[clave][hoja] = votos[clave].get(hoja, 0) + 1
+    salida: dict[str, str] = {}
+    for clave, conteo in votos.items():
+        hoja, cantidad = max(conteo.items(), key=lambda item: item[1])
+        if len(conteo) == 1 or cantidad * 2 >= sum(conteo.values()):
+            salida[clave] = hoja
+    return salida
+
+
+def enriquecer_catalogo(session: Session, centro_id: int, protocolos: list[dict]) -> list[dict]:
+    nombres = nombres_protocolo(session, centro_id)
+    for item in protocolos:
+        item["nombre_completo"] = nombres.get(str(item.get("codigo") or "").strip().casefold(), "")
+    return protocolos
+
+
+def _participantes_con_nombre(session: Session, centro_id: int, busqueda: str, por_id: dict[str, str]) -> list[str]:
+    texto = (busqueda or "").strip().casefold()
+    if len(texto) < 3 or not por_id:
+        return []
+    filas = session.scalars(
+        select(MedicionHistorica.participante).where(MedicionHistorica.centro_id == centro_id).distinct()
+    )
+    hallados: list[str] = []
+    for part in filas:
+        participante = str(part or "")
+        nombre = _nombre_participante(participante, por_id)
+        if nombre and texto in nombre.casefold():
+            hallados.append(participante)
+            if len(hallados) >= 200:
+                break
+    return hallados
 
 
 def _protocolos_participante(
@@ -282,9 +455,9 @@ def listado_pacientes(
     identidad = resolver_protocolo(session, centro_id, proto) if proto else None
     etiquetas = list(identidad.aliases) if identidad else []
     canon_filtro = identidad.codigo_canonico if identidad else None
-    if not busqueda:
+    if not busqueda and not proto:
         return {
-            "protocolo": canon_filtro or proto or None,
+            "protocolo": None,
             "q": None,
             "incluir_no_clinicos": incluir_no_clinicos,
             "fuentes": sorted(fuentes_ok),
@@ -292,41 +465,144 @@ def listado_pacientes(
             "total": 0,
         }
 
-    nombres_id, nombres_idx = _nombres_screening()
-    ids_por_nombre: set[str] = set()
-    for nombre_cf, ids in nombres_idx.items():
-        if busqueda in nombre_cf:
-            ids_por_nombre.update(ids)
+    nombres_id, hojas = _indice_nombres(permitir_red=False)
+    ids_por_nombre = _participantes_con_nombre(session, centro_id, busqueda, nombres_id) if busqueda else []
 
-    consulta = select(MedicionHistorica).where(MedicionHistorica.centro_id == centro_id)
+    catalogo = buscar_catalogo(session, centro_id, "")
+    por_alpha = {h["alpha_id"]: h for h in catalogo}
+    veces_etiqueta: dict[str, int] = {}
+    for hit in catalogo:
+        et = str(hit.get("etiqueta") or "").strip().casefold()
+        if et:
+            veces_etiqueta[et] = veces_etiqueta.get(et, 0) + 1
+
+    def _etiqueta_propia(hit: dict) -> str:
+        et = str(hit.get("etiqueta") or "").strip()
+        if et and veces_etiqueta.get(et.casefold(), 0) == 1:
+            return et
+        return ""
+
+    if proto:
+        for hit in catalogo:
+            claves = {hit["codigo"].casefold(), hit["alpha_id"].casefold()}
+            if proto.casefold() not in claves:
+                continue
+            ident_hit = resolver_protocolo(session, centro_id, hit["codigo"])
+            etiquetas.extend(ident_hit.aliases or [ident_hit.codigo_canonico])
+            etiquetas.append(hit["alpha_id"])
+            etiquetas.append(hit["codigo"])
+            propia = _etiqueta_propia(hit)
+            if propia:
+                etiquetas.append(propia)
+        etiquetas.append(proto)
+        if identidad:
+            etiquetas.extend(identidad.aliases or [identidad.codigo_canonico])
+        etiquetas = list(dict.fromkeys(etiquetas))
+
+    candidatos = select(MedicionHistorica.participante).where(MedicionHistorica.centro_id == centro_id)
+    if busqueda:
+        like = f"%{busqueda}%"
+        hits = [
+            h for h in catalogo
+            if busqueda in f"{h['codigo']} {h['etiqueta']} {h['alpha_id']}".casefold()
+        ]
+        etiquetas_catalogo: list[str] = []
+        for hit in hits:
+            ident_hit = resolver_protocolo(session, centro_id, hit["codigo"])
+            etiquetas_catalogo.extend(ident_hit.aliases or [ident_hit.codigo_canonico])
+            etiquetas_catalogo.append(hit["alpha_id"])
+            etiquetas_catalogo.append(hit["codigo"])
+            propia = _etiqueta_propia(hit)
+            if propia:
+                etiquetas_catalogo.append(propia)
+        coincide_sql = [
+            MedicionHistorica.participante.ilike(like),
+            MedicionHistorica.protocolo.ilike(like),
+        ]
+        if etiquetas_catalogo:
+            coincide_sql.append(MedicionHistorica.protocolo.in_(list(dict.fromkeys(etiquetas_catalogo))))
+        if ids_por_nombre:
+            coincide_sql.append(MedicionHistorica.participante.in_(list(ids_por_nombre)[:200]))
+        candidatos = candidatos.where(or_(*coincide_sql))
     if etiquetas:
-        consulta = consulta.where(MedicionHistorica.protocolo.in_(etiquetas))
+        candidatos = candidatos.where(MedicionHistorica.protocolo.in_(etiquetas))
     if not incluir_no_clinicos:
-        consulta = consulta.where(MedicionHistorica.fuente.in_(list(fuentes_ok)))
-    filas_raw = list(session.scalars(consulta))
-    filas, _ = dedupe_mediciones_lectura(filas_raw, canon=canon_filtro)
+        candidatos = candidatos.where(MedicionHistorica.fuente.in_(list(fuentes_ok)))
+    partes = list(session.scalars(candidatos.distinct().limit(400)))
+    if not partes:
+        return {
+            "protocolo": canon_filtro or proto or None,
+            "q": q or None,
+            "incluir_no_clinicos": incluir_no_clinicos,
+            "fuentes": sorted(fuentes_ok),
+            "pacientes": [],
+            "total": 0,
+        }
 
-    por_participante: dict[str, list[MedicionHistorica]] = defaultdict(list)
-    for fila in filas:
-        por_participante[fila.participante].append(fila)
+    base_filtro = [
+        MedicionHistorica.centro_id == centro_id,
+        MedicionHistorica.participante.in_(partes),
+    ]
+    if not incluir_no_clinicos:
+        base_filtro.append(MedicionHistorica.fuente.in_(list(fuentes_ok)))
+    visitas = session.execute(
+        select(
+            MedicionHistorica.participante,
+            MedicionHistorica.protocolo,
+            MedicionHistorica.visita,
+            MedicionHistorica.visita_origen,
+            MedicionHistorica.fecha_clinica,
+            MedicionHistorica.fecha,
+        ).where(*base_filtro).distinct()
+    ).all()
+    vitales_raw = list(session.scalars(
+        select(MedicionHistorica).where(
+            *base_filtro,
+            MedicionHistorica.variable.in_(["peso", "pa_sistolica", "pa_diastolica"]),
+        )
+    ))
+    vitales, _ = dedupe_mediciones_lectura(vitales_raw, canon=canon_filtro)
+    por_visitas: dict[str, list] = defaultdict(list)
+    for fila in visitas:
+        por_visitas[fila.participante].append(fila)
+    por_vital: dict[str, list[MedicionHistorica]] = defaultdict(list)
+    for fila in vitales:
+        por_vital[fila.participante].append(fila)
 
-    cob = cobertura(session, centro_id, proto, incluir_no_clinicos=incluir_no_clinicos)
-    cob_map = {(p["protocolo"], p["participante"]): p for p in cob.get("pacientes") or []}
-
-    hall = hallazgos_clinicos(session, centro_id, protocolo=proto, incluir_no_clinicos=incluir_no_clinicos)
     hall_count: dict[tuple[str, str], int] = defaultdict(int)
-    for h in hall.get("hallazgos") or []:
-        if h.get("regla") in HALLAZGOS_EXCLUIDOS_360:
+    resueltos: dict[str, str] = {}
+
+    def _canon_visible(fila_protocolo: str) -> str:
+        clave = str(fila_protocolo or "")
+        if clave in resueltos:
+            return resueltos[clave]
+        canon = resolver_protocolo(session, centro_id, clave).codigo_canonico
+        conocido = por_alpha.get(canon) or por_alpha.get(clave)
+        if conocido and not str(conocido["codigo"]).isdigit():
+            canon = str(conocido["codigo"])
+        resueltos[clave] = canon
+        return canon
+
+    hall_rows = session.execute(
+        select(HallazgoClinico.protocolo, HallazgoClinico.participante, func.count())
+        .where(
+            HallazgoClinico.centro_id == centro_id,
+            HallazgoClinico.participante.in_(partes),
+            HallazgoClinico.vigencia == "vigente",
+        )
+        .group_by(HallazgoClinico.protocolo, HallazgoClinico.participante)
+    )
+    for prot_h, part_h, total_h in hall_rows:
+        if not part_h:
             continue
-        prot_h = resolver_protocolo(session, centro_id, str(h.get("protocolo") or "")).codigo_canonico
-        hall_count[(prot_h, h["participante"])] += 1
+        hall_count[(_canon_visible(str(prot_h or "")), part_h)] += int(total_h or 0)
 
     pacientes = []
-    for part, meds in sorted(por_participante.items(), key=lambda item: item[0].casefold()):
-        nombre = nombres_id.get(part.casefold())
+    for part, visitas_part in sorted(por_visitas.items(), key=lambda item: item[0].casefold()):
+        nombre = _nombre_participante(part, nombres_id, hojas)
         protocols_fecha: dict[str, str] = {}
-        for fila in meds:
-            canon = resolver_protocolo(session, centro_id, fila.protocolo).codigo_canonico
+        for fila in visitas_part:
+            canon = _canon_visible(fila.protocolo)
             fecha = (fila.fecha_clinica or fila.fecha)
             clave = fecha.isoformat() if fecha else ""
             if clave >= protocols_fecha.get(canon, ""):
@@ -334,27 +610,30 @@ def listado_pacientes(
         protocolos = sorted(protocols_fecha.keys(), key=lambda c: protocols_fecha[c], reverse=True)
         if not protocolos:
             continue
-        coincide = (
-            busqueda in part.casefold()
-            or any(busqueda in p.casefold() for p in protocolos)
-            or (nombre and busqueda in nombre.casefold())
-            or part in ids_por_nombre
+        if busqueda:
+            coinciden = [p for p in protocolos if busqueda in p.casefold()]
+            prot = coinciden[0] if coinciden else protocolos[0]
+        elif proto:
+            elegido = proto.casefold()
+            prot = next((p for p in protocolos if elegido in p.casefold()), protocolos[0])
+        else:
+            prot = protocolos[0]
+        vis_prot = [f for f in visitas_part if _canon_visible(f.protocolo) == prot] or visitas_part
+        vis_ord = sorted(
+            vis_prot,
+            key=lambda f: (
+                (f.fecha_clinica or f.fecha).isoformat() if (f.fecha_clinica or f.fecha) else "",
+                f.visita_origen or "",
+            ),
         )
-        if not coincide:
-            continue
-        prot = protocolos[0]
-        meds_prot = [
-            f for f in meds
-            if resolver_protocolo(session, centro_id, f.protocolo).codigo_canonico == prot
-        ]
+        ultima = vis_ord[-1]
         meds_ord = sorted(
-            meds_prot or meds,
+            [f for f in por_vital.get(part, []) if _canon_visible(f.protocolo) == prot],
             key=lambda f: (
                 (f.fecha_clinica or f.fecha).isoformat() if (f.fecha_clinica or f.fecha) else "",
                 f.visita_origen,
             ),
         )
-        ultima = meds_ord[-1]
         pesos = [f for f in meds_ord if f.variable == "peso"]
         basal_peso = next((f for f in pesos if f.es_basal), None)
         ultimo_peso = pesos[-1] if pesos else None
@@ -366,7 +645,13 @@ def listado_pacientes(
                 delta_peso = round(u - b, 2)
         pas = [f for f in meds_ord if f.variable == "pa_sistolica"]
         pad = [f for f in meds_ord if f.variable == "pa_diastolica"]
-        cob_p = cob_map.get((prot, part)) or {}
+        visitas_total = len({f.visita_origen for f in vis_ord})
+        cob_p = {
+            "visitas_total": visitas_total,
+            "completas": visitas_total,
+            "parciales": 0,
+            "sin_mediciones": 0,
+        }
         hall_total = sum(hall_count.get((p, part), 0) for p in protocolos)
         pacientes.append({
             "protocolo": prot,
@@ -388,6 +673,7 @@ def listado_pacientes(
             },
             "hallazgos": hall_total,
         })
+    pacientes.sort(key=lambda fila: ((fila.get("nombre") or fila["participante"]).casefold(), fila["participante"].casefold()))
     return {
         "protocolo": canon_filtro or proto or None,
         "q": q or None,
@@ -488,8 +774,8 @@ def paciente_360(session: Session, centro_id: int, participante: str, protocolo:
     protocolos_disponibles = _protocolos_participante(session, centro_id, participante, incluir_no_clinicos=True)
     if identidad.codigo_canonico not in protocolos_disponibles:
         protocolos_disponibles = [identidad.codigo_canonico, *protocolos_disponibles]
-    nombres_id, _ = _nombres_screening()
-    nombre = nombres_id.get(participante.casefold())
+    nombres_id, hojas = _indice_nombres(permitir_red=True)
+    nombre = _nombre_participante(participante, nombres_id, hojas)
 
     return {
         "protocolo": identidad.codigo_canonico,

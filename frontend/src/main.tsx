@@ -46,7 +46,7 @@ class BarreraError extends Component<{ children: ReactNode }, { fallo: string | 
 
 function rutaActual() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  if (path === '/login' || path === '/register') return path
+  if (path === '/login' || path === '/register' || path === '/recuperar') return path
   return '/'
 }
 
@@ -55,14 +55,16 @@ function ir(path: string) {
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-function Acceso({ modo }: { modo: 'login' | 'register' }) {
+function Acceso({ modo }: { modo: 'login' | 'register' | 'recuperar' }) {
   const [cuenta, setCuenta] = useState('')
   const [clave, setClave] = useState('')
   const [nombre, setNombre] = useState('')
   const [rol, setRol] = useState('')
   const [roles, setRoles] = useState<RolOpcion[]>([])
+  const [clave2, setClave2] = useState('')
   const [aviso, setAviso] = useState('')
   const [pendiente, setPendiente] = useState(false)
+  const [recuperada, setRecuperada] = useState(false)
   const [enviando, setEnviando] = useState(false)
 
   useEffect(() => {
@@ -82,7 +84,16 @@ function Acceso({ modo }: { modo: 'login' | 'register' }) {
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault()
     setAviso('')
-    if (!rol) {
+    if (modo === 'recuperar') {
+      if (clave !== clave2) {
+        setAviso('Las claves no coinciden')
+        return
+      }
+      if (clave.length < 8) {
+        setAviso('La clave debe tener al menos 8 caracteres')
+        return
+      }
+    } else if (!rol) {
       setAviso('Elegí un rol')
       return
     }
@@ -90,8 +101,10 @@ function Acceso({ modo }: { modo: 'login' | 'register' }) {
     try {
       const cuerpo = modo === 'register'
         ? { cuenta, clave, nombre, rol }
-        : { cuenta, clave, rol }
-      const url = modo === 'register' ? '/api/sesion/registro' : '/api/sesion'
+        : modo === 'recuperar'
+          ? { cuenta, clave }
+          : { cuenta, clave, rol }
+      const url = modo === 'register' ? '/api/sesion/registro' : modo === 'recuperar' ? '/api/sesion/recuperar' : '/api/sesion'
       const respuesta = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -99,7 +112,13 @@ function Acceso({ modo }: { modo: 'login' | 'register' }) {
       })
       if (!respuesta.ok) {
         const detalle = await respuesta.json().catch(() => null)
-        setAviso(typeof detalle?.detail === 'string' ? detalle.detail : modo === 'register' ? 'No se pudo crear la cuenta' : 'Cuenta, clave o rol incorrectos')
+        setAviso(typeof detalle?.detail === 'string' ? detalle.detail : modo === 'register' ? 'No se pudo crear la cuenta' : modo === 'recuperar' ? 'No se pudo actualizar la clave' : 'Cuenta, clave o rol incorrectos')
+        return
+      }
+      if (modo === 'recuperar') {
+        setRecuperada(true)
+        setClave('')
+        setClave2('')
         return
       }
       if (modo === 'register') {
@@ -114,6 +133,17 @@ function Acceso({ modo }: { modo: 'login' | 'register' }) {
     } finally {
       setEnviando(false)
     }
+  }
+
+  if (recuperada) {
+    return (
+      <div className="auth-sheet clinical">
+        <p className="eyebrow">STUDYFLOW · CEMEDIC</p>
+        <h1>Clave actualizada</h1>
+        <p className="auth-copy">Ya podés ingresar con la cuenta {cuenta} y la clave nueva.</p>
+        <button className="primary" type="button" onClick={() => ir('/login')}>Ir al ingreso</button>
+      </div>
+    )
   }
 
   if (pendiente) {
@@ -131,8 +161,8 @@ function Acceso({ modo }: { modo: 'login' | 'register' }) {
   return (
     <form className="auth-sheet clinical" onSubmit={enviar}>
       <p className="eyebrow">STUDYFLOW · CEMEDIC</p>
-      <h1>{modo === 'register' ? 'Crear cuenta' : 'Ingreso'}</h1>
-      <p className="auth-copy">{modo === 'register' ? 'La clave se guarda cifrada. Un administrador debe aprobar la cuenta antes del primer ingreso.' : 'Ingresá con tu cuenta y el rol asignado.'}</p>
+      <h1>{modo === 'register' ? 'Crear cuenta' : modo === 'recuperar' ? 'Recuperar clave' : 'Ingreso'}</h1>
+      <p className="auth-copy">{modo === 'register' ? 'La clave se guarda cifrada. Un administrador debe aprobar la cuenta antes del primer ingreso.' : modo === 'recuperar' ? 'Definí una clave nueva para una cuenta que ya está activa. La anterior deja de servir.' : 'Ingresá con tu cuenta y el rol asignado.'}</p>
       {modo === 'register' && (
         <label>Nombre para mostrar
           <input aria-label="Nombre para mostrar" value={nombre} onChange={evento => setNombre(evento.target.value)} autoComplete="name" required />
@@ -141,20 +171,30 @@ function Acceso({ modo }: { modo: 'login' | 'register' }) {
       <label>Cuenta
         <input aria-label="Cuenta" value={cuenta} onChange={evento => setCuenta(evento.target.value)} autoComplete="username" required />
       </label>
-      <label>Clave
-        <input aria-label="Clave" type="password" value={clave} onChange={evento => setClave(evento.target.value)} autoComplete={modo === 'register' ? 'new-password' : 'current-password'} required minLength={modo === 'register' ? 8 : 1} />
+      <label>{modo === 'recuperar' ? 'Nueva clave' : 'Clave'}
+        <input aria-label={modo === 'recuperar' ? 'Nueva clave' : 'Clave'} type="password" value={clave} onChange={evento => setClave(evento.target.value)} autoComplete={modo === 'login' ? 'current-password' : 'new-password'} required minLength={modo === 'login' ? 1 : 8} />
       </label>
-      <label>Rol
+      {modo === 'recuperar' && (
+        <label>Repetir clave
+          <input aria-label="Repetir clave" type="password" value={clave2} onChange={evento => setClave2(evento.target.value)} autoComplete="new-password" required minLength={8} />
+        </label>
+      )}
+      {modo !== 'recuperar' && <label>Rol
         <select aria-label="Rol" value={rol} onChange={evento => setRol(evento.target.value)} required>
           {roles.length === 0 && <option value="">Sin roles cargados</option>}
           {roles.map(opcion => <option key={opcion.codigo} value={opcion.codigo}>{opcion.nombre}</option>)}
         </select>
-      </label>
+      </label>}
       {aviso && <p className="auth-aviso">{aviso}</p>}
-      <button className="primary" type="submit" disabled={enviando || roles.length === 0}>{modo === 'register' ? 'Crear cuenta' : 'Entrar'}</button>
+      <button className="primary" type="submit" disabled={enviando || (modo !== 'recuperar' && roles.length === 0)}>{modo === 'register' ? 'Crear cuenta' : modo === 'recuperar' ? 'Guardar clave nueva' : 'Entrar'}</button>
+      {modo === 'login' && (
+        <p className="auth-switch">
+          <button type="button" className="linkish" onClick={() => ir('/recuperar')}>Olvidé mi clave</button>
+        </p>
+      )}
       {modo === 'login'
         ? <p className="auth-switch">¿No tenés cuenta? <button type="button" className="linkish" onClick={() => ir('/register')}>Registrate</button></p>
-        : <p className="auth-switch">¿Ya tenés cuenta? <button type="button" className="linkish" onClick={() => ir('/login')}>Ingresá</button></p>}
+        : <p className="auth-switch">{modo === 'recuperar' ? '¿Recordás la clave?' : '¿Ya tenés cuenta?'} <button type="button" className="linkish" onClick={() => ir('/login')}>{modo === 'recuperar' ? 'Volver al ingreso' : 'Ingresá'}</button></p>}
     </form>
   )
 }
@@ -179,7 +219,7 @@ function Puerta() {
         if (cancelado) return
         const ok = Boolean(datos.autenticado)
         setLista(ok)
-        if (ok && (ruta === '/login' || ruta === '/register')) {
+        if (ok && (ruta === '/login' || ruta === '/register' || ruta === '/recuperar')) {
           // App abre Mi cuenta si falta vincular Google (requiere_mi_cuenta_google).
           window.location.replace('/')
           return
@@ -198,6 +238,7 @@ function Puerta() {
 
   if (ruta === '/login') return <Acceso modo="login" />
   if (ruta === '/register') return <Acceso modo="register" />
+  if (ruta === '/recuperar') return <Acceso modo="recuperar" />
   if (lista === null) return <p className="auth-sheet clinical">Comprobando sesión…</p>
   if (!lista) return <Acceso modo="login" />
   return <BarreraError><App /></BarreraError>

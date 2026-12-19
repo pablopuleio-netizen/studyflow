@@ -1,17 +1,7 @@
 async function sincronizar(protocolo) {
-  const token = (() => {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (!key || !key.includes('user:')) continue
-      try {
-        const objeto = JSON.parse(localStorage.getItem(key))
-        if (objeto && objeto.access_token) return objeto.access_token
-      } catch (error) {}
-    }
-    return null
-  })()
-  if (!token) return { error: 'sesion_vencida' }
-  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' }
+  const headers = _headersAlpha()
+  const idNumerico = await _idProtocoloAlpha(protocolo, headers)
+  if (idNumerico && idNumerico !== String(protocolo)) protocolo = idNumerico
   const visitas = []
   const omitidas = []
   let pagina = 1
@@ -246,16 +236,71 @@ async function codigoDeProtocolo(protocolo, headers) {
   return id.protocolo || String(protocolo || '')
 }
 
-function _tokenAlpha() {
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (!key || !key.includes('user:')) continue
-    try {
-      const objeto = JSON.parse(localStorage.getItem(key))
-      if (objeto && objeto.access_token) return objeto.access_token
-    } catch (error) {}
+function _tokenDeStore(store) {
+  const claves = []
+  for (let i = 0; i < store.length; i++) {
+    const key = store.key(i)
+    if (key) claves.push(key)
+  }
+  const ordenadas = claves.sort((a, b) => Number(/user:|oidc/i.test(b)) - Number(/user:|oidc/i.test(a)))
+  for (const key of ordenadas) {
+    let objeto = null
+    try { objeto = JSON.parse(store.getItem(key)) } catch (error) { objeto = null }
+    if (!objeto || typeof objeto !== 'object') continue
+    const token = objeto.access_token || objeto.accessToken || (objeto.token && objeto.token.access_token)
+    if (typeof token === 'string' && token.length > 20) return token
   }
   return null
+}
+
+function _tokenAlpha() {
+  try {
+    return _tokenDeStore(localStorage) || _tokenDeStore(sessionStorage)
+  } catch (error) {
+    return null
+  }
+}
+
+function _headersAlpha() {
+  const headers = { Accept: 'application/json' }
+  const token = _tokenAlpha()
+  if (token) headers.Authorization = 'Bearer ' + token
+  return headers
+}
+
+async function _fetchAlpha(url, headers) {
+  const respuesta = await fetch(url, { headers, credentials: 'include' })
+  if ((respuesta.status === 401 || respuesta.status === 403) && headers.Authorization) {
+    const sinBearer = { Accept: headers.Accept || 'application/json' }
+    return fetch(url, { headers: sinBearer, credentials: 'include' })
+  }
+  return respuesta
+}
+
+async function _idProtocoloAlpha(protocolo, headers) {
+  const crudo = String(protocolo || '').trim()
+  if (/^\d+$/.test(crudo)) return crudo
+  const buscado = crudo.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const enUrl = String(location.pathname || '').match(/\/protocols\/(\d+)/)
+  const pantalla = (codigoEnPantalla() || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (enUrl && buscado && (pantalla.includes(buscado) || buscado.includes(pantalla))) return enUrl[1]
+  let pagina = 1
+  while (pagina < 20) {
+    const respuesta = await _fetchAlpha(`/api/v1/protocols/?pageIndex=${pagina}&pageSize=50&sortField=Created&sortOrder=desc`, headers)
+    if (!respuesta.ok) break
+    let data = await respuesta.json()
+    if (typeof data === 'string') { try { data = JSON.parse(data) } catch (error) { break } }
+    const filas = Array.isArray(data) ? data : (data.data || data.items || data.protocols || [])
+    for (const fila of filas) {
+      if (!fila || fila.id == null) continue
+      const texto = [fila.protocolNumber, fila.code, fila.codigo, fila.title, fila.name]
+        .filter(Boolean).join(' ').toUpperCase().replace(/[^A-Z0-9]/g, '')
+      if (buscado && texto.includes(buscado)) return String(fila.id)
+    }
+    if (filas.length < 50) break
+    pagina += 1
+  }
+  return enUrl ? enUrl[1] : crudo
 }
 
 function _capturaLocalDeForms(formsLista) {
@@ -275,9 +320,8 @@ function _capturaLocalDeForms(formsLista) {
 async function inventarioProtocolo(protocolo, participante, opciones) {
   const opts = opciones || {}
   const conForms = opts.con_forms !== false
-  const token = _tokenAlpha()
-  if (!token) return { error: 'sesion_perdida' }
-  const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' }
+  const headers = _headersAlpha()
+  protocolo = await _idProtocoloAlpha(protocolo, headers)
   const identidad = await identidadProtocoloAlpha(protocolo, headers)
   const codigoProtocolo = identidad.protocolo || String(protocolo || '')
   const visitas = []
@@ -288,7 +332,7 @@ async function inventarioProtocolo(protocolo, participante, opciones) {
   let totalAlpha = null
   const pageSize = 5
   while (pagina < 50) {
-    const respuesta = await fetch(`/api/v1/visitTracking/${protocolo}/visitTracking?pageIndex=${pagina}&pageSize=${pageSize}&sortField=numberinprotocol`, { headers })
+    const respuesta = await _fetchAlpha(`/api/v1/visitTracking/${protocolo}/visitTracking?pageIndex=${pagina}&pageSize=${pageSize}&sortField=numberinprotocol`, headers)
     if (respuesta.status === 401 || respuesta.status === 403) return { error: 'sesion_perdida', paginas, visitas }
     if (respuesta.status === 429) return { error: '429', paginas, visitas, backoff_seg: 30 }
     if (!respuesta.ok) return { error: 'lectura_' + respuesta.status, paginas, visitas }
@@ -310,7 +354,7 @@ async function inventarioProtocolo(protocolo, participante, opciones) {
         let captura = null
         const estado_alpha = visita.status || visita.state || visita.visitStatus || null
         if (conForms && visita.crossVersionId) {
-          const formsRes = await fetch(`/api/v1/visitTracking/${protocolo}/visitTracking/${visita.crossVersionId}/patient/${encodeURIComponent(fila.numberInProtocol)}/forms`, { headers })
+          const formsRes = await _fetchAlpha(`/api/v1/visitTracking/${protocolo}/visitTracking/${visita.crossVersionId}/patient/${encodeURIComponent(fila.numberInProtocol)}/forms`, headers)
           if (formsRes.status === 401 || formsRes.status === 403) return { error: 'sesion_perdida', paginas, visitas }
           if (formsRes.status === 429) return { error: '429', paginas, visitas, backoff_seg: 30 }
           let forms = formsRes.ok ? await formsRes.json() : { forms: [] }

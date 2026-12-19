@@ -164,6 +164,28 @@ def entrar(session: Session, cuenta: str, clave: str, response: Response, rol: s
     return {"usuario_id": usuario.id, "nombre": usuario.nombre_para_mostrar, "rol": elegido.codigo}
 
 
+def recuperar_clave(session: Session, cuenta: str, clave: str) -> dict:
+    """Reemplaza la clave de una cuenta ya activa. No abre sesión ni aprueba pendientes."""
+    cuenta = (cuenta or "").strip()
+    if not _CUENTA.match(cuenta):
+        raise HTTPException(status_code=400, detail="la cuenta debe tener entre 3 y 80 caracteres válidos")
+    if len(clave or "") < 8:
+        raise HTTPException(status_code=400, detail="la clave debe tener al menos 8 caracteres")
+    usuario = session.scalar(select(Usuario).where(Usuario.cuenta == cuenta))
+    if usuario is None:
+        raise HTTPException(status_code=404, detail="no hay una cuenta con ese nombre")
+    estado = (usuario.estado_cuenta or APROBADO).strip().lower()
+    if estado == PENDIENTE:
+        raise HTTPException(status_code=403, detail="tu cuenta está pendiente de aprobación del administrador")
+    if estado == RECHAZADO or not usuario.activo or estado != APROBADO:
+        raise HTTPException(status_code=403, detail="esa cuenta no está activa")
+    usuario.clave_hash = hash_clave(clave)
+    for fila in session.scalars(select(SesionAcceso).where(SesionAcceso.usuario_id == usuario.id)).all():
+        session.delete(fila)
+    session.flush()
+    return {"ok": True, "mensaje": "La clave quedó actualizada. Ingresá con la nueva."}
+
+
 def registrar(session: Session, cuenta: str, clave: str, nombre: str, response: Response, rol: str = "") -> dict:
     """Crea la solicitud de cuenta. Queda pendiente hasta que un administrador la apruebe."""
     del response  # no abre sesión

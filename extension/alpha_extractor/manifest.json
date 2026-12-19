@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "StudyFlow - Estructura de formularios Alpha",
-  "version": "0.9.8",
+  "version": "0.9.10",
   "description": "Exporta la estructura de uno o todos los protocolos Alpha y sincroniza con StudyFlow. No guarda el token ni modifica Alpha.",
   "permissions": ["activeTab", "scripting", "storage", "alarms", "tabs"],
   "host_permissions": ["https://alpha-cr.com.ar/*", "https://*.alpha-cr.com.ar/*", "http://localhost:8000/*"],

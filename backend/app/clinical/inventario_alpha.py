@@ -172,6 +172,19 @@ def registrar_inventario(
     )
     session.add(consulta)
     session.flush()
+    if protocolo_alpha_id and str(protocolo_alpha_id).isdigit():
+        from .catalogo_alpha import registrar as registrar_catalogo
+
+        registrar_catalogo(
+            session,
+            centro_id,
+            codigo=protocolo,
+            alpha_id=str(protocolo_alpha_id),
+            etiqueta=protocolo_recibido or protocolo,
+            participantes=len(por_persona),
+            visitas=len(detalle_visitas),
+            ahora=ahora,
+        )
     return serializar_consulta(consulta)
 
 

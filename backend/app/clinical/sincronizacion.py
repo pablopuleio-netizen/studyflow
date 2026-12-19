@@ -422,6 +422,16 @@ def actualizar_progreso(session: Session, centro_id: int, sync_id: int, payload:
         detalle["protocolo_codigo_actual"] = codigo
         detalle["protocolo_etiqueta_actual"] = etiq
         detalle["protocolo_vinculado"] = vinculado
+        if proto_alpha.isdigit() and codigo:
+            from .catalogo_alpha import registrar as registrar_catalogo
+
+            registrar_catalogo(
+                session,
+                centro_id,
+                codigo=codigo,
+                alpha_id=proto_alpha,
+                etiqueta=etiq or str(payload.get("protocolo_etiqueta_alpha") or ""),
+            )
 
     if payload.get("visitas_inventariadas_actual") is not None:
         detalle["visitas_inventariadas_actual"] = int(payload["visitas_inventariadas_actual"])

@@ -531,8 +531,58 @@ button.linkish { background: none; border: 0; color: inherit; text-decoration: u
 .p360-resultado span { font-size: 13px; color: #5a6d82; }
 .p360-resultado em { font-size: 12px; color: #6b7c91; font-style: normal; }
 .p360-selectores { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 14px; }
-.p360-select { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #24405f; min-width: 220px; }
-.p360-select select { font: inherit; padding: 8px 10px; border: 1px solid #d1dce8; border-radius: 8px; background: #fff; color: #24405f; }
+.p360-select { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #24405f; min-width: 240px; }
+.p360-menu-wrap { position: relative; min-width: 240px; }
+.p360-menu-btn {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: #24405f;
+  background: #fff;
+  border: 1px solid #d1dce8;
+  border-radius: 8px;
+  padding: 8px 28px 8px 10px;
+  cursor: pointer;
+}
+.p360-menu-btn::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  margin-top: -2px;
+  border: 5px solid transparent;
+  border-top-color: #5a6d82;
+}
+.p360-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 280px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #d1dce8;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(22, 50, 79, .14);
+}
+.p360-menu button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: #16324f;
+  font: inherit;
+}
+.p360-menu button:hover,
+.p360-menu button[aria-selected="true"] { background: #f3f7fb; }
 .p360-sync { margin-top: 24px; }
 .p360-sync > summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; align-items: center; list-style: none; }
 .p360-sync > summary::-webkit-details-marker { display: none; }
@@ -555,6 +605,25 @@ button.linkish { background: none; border: 0; color: inherit; text-decoration: u
 .p360-card-valor small { font-size: 12px; font-weight: 600; margin-left: 4px; color: #6b7c91; }
 .p360-card-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: #5a6d82; }
 .p360-card-fecha { font-size: 11px; color: #7a8ba0; margin-top: 4px; }
+.p360-visita-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-bottom: 12px; }
+.p360-visita-head h3 { margin: 0; }
+.p360-visita-head p { margin: 4px 0 0; color: #5a6d82; font-size: 13px; }
+.p360-badge { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 4px 10px; background: #f3f7fb; color: #3d4f66; white-space: nowrap; }
+.p360-badge[data-captura="parcial"] { background: #fff4e5; color: #8a5a00; }
+.p360-badge[data-captura="completa"] { background: #e7f6ec; color: #1d6b3a; }
+.p360-badge[data-captura="sin_mediciones"] { background: #fdecec; color: #8a3a3a; }
+.p360-signos { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+.p360-signo { border: 1px solid #e1e8f0; border-radius: 10px; padding: 10px 12px; background: #f7fafc; display: grid; gap: 2px; align-content: start; }
+.p360-signo > span, .p360-signo div > span { font-size: 11px; color: #6b7c91; text-transform: uppercase; letter-spacing: .04em; }
+.p360-signo strong { display: block; font-size: 22px; color: #16324f; letter-spacing: -.02em; line-height: 1.15; }
+.p360-signo strong small { font-size: 12px; font-weight: 600; color: #6b7c91; margin-left: 4px; }
+.p360-signo em { display: block; font-style: normal; font-size: 12px; color: #5a6d82; min-height: 1em; }
+.p360-signo .p360-link, .p360-resto .p360-link { font-size: 12px; font-weight: 600; }
+.p360-resto { list-style: none; margin: 12px 0 0; padding: 0; }
+.p360-resto li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #eef2f6; font-size: 14px; }
+.p360-resto li > span { color: #4a617a; }
+.p360-resto li strong { color: #16324f; text-align: right; }
+.p360-resto li em { display: block; font-style: normal; font-size: 12px; font-weight: 500; color: #6b7c91; }
 .p360-panel { background: #fff; border: 1px solid #e1e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
 .p360-panel h3 { margin: 0 0 10px; font-size: 15px; color: #16324f; }
 .p360-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

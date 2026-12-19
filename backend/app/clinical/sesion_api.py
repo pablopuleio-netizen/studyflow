@@ -13,6 +13,7 @@ from .sesion_piloto import (
     listar_solicitudes,
     listar_usuarios_correo,
     rechazar_usuario,
+    recuperar_clave,
     registrar,
 )
 
@@ -79,6 +80,15 @@ def iniciar(payload: dict, response: Response, session: Session = Depends(sesion
         str(payload.get("clave") or ""),
         response,
         str(payload.get("rol") or "").strip(),
+    )
+
+
+@router.post("/recuperar")
+def recuperar(payload: dict, session: Session = Depends(sesion_clinica)):
+    return recuperar_clave(
+        session,
+        str(payload.get("cuenta") or ""),
+        str(payload.get("clave") or ""),
     )
 
 

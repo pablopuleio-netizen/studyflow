@@ -1256,6 +1256,25 @@ class InventarioAlphaConsulta(Base):
     usuario_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class CatalogoAlphaProtocolo(Base):
+    """Protocolo ya visto en Alpha. La búsqueda y la próxima descarga usan esta fila, no el listado completo."""
+
+    __tablename__ = "catalogo_alpha_protocolo"
+    __table_args__ = (
+        UniqueConstraint("centro_id", "codigo", name="uq_catalogo_alpha_codigo"),
+        UniqueConstraint("centro_id", "alpha_id", name="uq_catalogo_alpha_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    centro_id: Mapped[int] = mapped_column(ForeignKey("centro.id"))
+    codigo: Mapped[str] = mapped_column(String(80))
+    alpha_id: Mapped[str] = mapped_column(String(64))
+    etiqueta: Mapped[str] = mapped_column(String(120), default="")
+    participantes: Mapped[int] = mapped_column(Integer, default=0)
+    visitas: Mapped[int] = mapped_column(Integer, default=0)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class SincronizacionHistorica(Base):
     """Trabajo de sincronización histórica impulsado por la extensión (Alpha solo lectura)."""
 

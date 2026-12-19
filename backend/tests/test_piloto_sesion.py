@@ -128,3 +128,58 @@ def test_registro_queda_pendiente_hasta_aprobacion(monkeypatch):
         ok = Response()
         assert entrar(session, "nueva.cuenta", "clave-segura", ok, "laboratorio")["rol"] == "laboratorio"
         session.commit()
+
+
+def test_recuperar_clave_reemplaza_la_anterior_y_no_activa_pendientes():
+    from fastapi import HTTPException
+
+    from app.clinical.sesion_piloto import clave_valida, entrar, hash_clave, recuperar_clave
+
+    propio = create_engine("sqlite://")
+    Base.metadata.create_all(propio)
+    with Session(propio) as session:
+        session.add(Centro(codigo="CEMEDIC", nombre="CEMEDIC", creado_en=ahora))
+        rol = Rol(codigo="investigador", nombre="Investigador")
+        session.add(rol)
+        session.flush()
+        usuario = Usuario(
+            nombre_para_mostrar="Pablo",
+            cuenta="pablo@cemedic.com.ar",
+            clave_hash=hash_clave("clave-vieja"),
+            activo=True,
+            estado_cuenta="aprobado",
+            creado_en=ahora,
+        )
+        pendiente = Usuario(
+            nombre_para_mostrar="Ana",
+            cuenta="ana@cemedic.com.ar",
+            clave_hash=hash_clave("clave-ana"),
+            activo=False,
+            estado_cuenta="pendiente",
+            creado_en=ahora,
+        )
+        session.add_all([usuario, pendiente])
+        session.flush()
+        session.add(Asignacion(usuario_id=usuario.id, rol_id=rol.id, centro_id=1, desde=ahora, creado_en=ahora))
+        session.flush()
+
+        aviso = recuperar_clave(session, "pablo@cemedic.com.ar", "clave-nueva")
+        assert aviso["ok"] is True
+        assert clave_valida("clave-nueva", usuario.clave_hash)
+        assert not clave_valida("clave-vieja", usuario.clave_hash)
+        assert entrar(session, "pablo@cemedic.com.ar", "clave-nueva", Response(), "investigador")["rol"] == "investigador"
+
+        try:
+            recuperar_clave(session, "ana@cemedic.com.ar", "otra-clave-1")
+        except HTTPException as error:
+            assert error.status_code == 403
+        else:
+            raise AssertionError("una cuenta pendiente no debe cambiar la clave")
+        assert clave_valida("clave-ana", pendiente.clave_hash)
+
+        try:
+            recuperar_clave(session, "nadie@cemedic.com.ar", "clave-nueva")
+        except HTTPException as error:
+            assert error.status_code == 404
+        else:
+            raise AssertionError("una cuenta inexistente no debe quedar creada")
